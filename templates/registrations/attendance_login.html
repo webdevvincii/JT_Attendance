@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}User Login | JesusTouch_YA_2026{% endblock %}
+{% block header_actions %}{% endblock %}
+{% block content %}
+<section class="max-w-md mx-auto px-5 py-16">
+  <div class="bg-paper border border-navy/10 rounded-3xl p-8 shadow-sm">
+    <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">User sign-in</p>
+    <h1 class="font-display text-4xl font-bold mt-2">Attendee Login</h1>
+    <p class="text-sm text-slate-600 mt-2">
+      Use the account created from the applicant sheet (username is your first name,
+      password is <strong>YA2026</strong>). You will be taken to your dashboard.
+    </p>
+    {% if messages %}
+      {% for message in messages %}
+        <div class="success-box mt-5">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+    {% if error %}<p class="error-box mt-5">{{ error }}</p>{% endif %}
+    <form method="post" class="mt-7 space-y-5">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{{ request.GET.next }}" />
+      <div>
+        <label class="field-label" for="username">Username</label>
+        <input class="form-control" id="username" name="username" required autocomplete="username" placeholder="first name" />
+      </div>
+      <div>
+        <label class="field-label" for="password">Password</label>
+        <input class="form-control" type="password" id="password" name="password" required autocomplete="current-password" placeholder="YA2026"/>
+      </div>
+      <button class="w-full rounded-full bg-navy text-cream py-3 font-semibold">Sign in</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block title %}Account Management | Admin{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<section class="max-w-6xl mx-auto px-5 py-10">
+  <a href="{% url 'admin_dashboard' %}" class="text-sm text-sage hover:text-terra">← Back to dashboard</a>
+
+  {% if messages %}
+    <div class="mt-5 space-y-2">
+      {% for message in messages %}
+        <div class="success-box">{{ message }}</div>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold mt-6">
+    Conference management
+  </p>
+  <h1 class="font-display text-4xl font-bold mt-2">Account Management</h1>
+  <p class="text-sm text-slate-600 mt-1">{{ count }} attendee account(s)</p>
+
+  <div class="mt-8 bg-paper border border-navy/10 rounded-3xl p-6">
+    <h2 class="font-display text-2xl font-bold">Add an account</h2>
+    <p class="text-xs text-slate-500 mt-1">
+      The login password is always <strong>{{ account_password }}</strong>.
+      The first name from the full name is used as the account's first name.
+    </p>
+    <form method="post" class="mt-5 grid md:grid-cols-2 gap-4">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="error-box md:col-span-2">{{ form.non_field_errors }}</div>{% endif %}
+
+      <div>
+        <label for="{{ form.username.id_for_label }}" class="field-label">{{ form.username.label }}</label>
+        {{ form.username }}
+        <p class="helptext">{{ form.username.help_text }}</p>
+        {{ form.username.errors }}
+      </div>
+      <div>
+        <label for="{{ form.full_name.id_for_label }}" class="field-label">{{ form.full_name.label }}</label>
+        {{ form.full_name }}
+        {{ form.full_name.errors }}
+      </div>
+      <div>
+        <label for="{{ form.zone_congregation.id_for_label }}" class="field-label">{{ form.zone_congregation.label }}</label>
+        {{ form.zone_congregation }}
+        {{ form.zone_congregation.errors }}
+      </div>
+      <div>
+        <label for="{{ form.email.id_for_label }}" class="field-label">{{ form.email.label }}</label>
+        {{ form.email }}
+        {{ form.email.errors }}
+      </div>
+
+      <div class="md:col-span-2">
+        <button type="submit" class="rounded-full bg-forest text-cream px-6 py-3 text-sm font-semibold hover:bg-navy transition">
+          Create account
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <form method="get" class="mt-8 flex flex-wrap items-end gap-3">
+    <div class="flex-1 min-w-[220px]">
+      <label for="q" class="field-label">Search accounts</label>
+      <input id="q" name="q" value="{{ q }}" class="form-control" placeholder="Username, name, zone, or email">
+    </div>
+    <button type="submit" class="rounded-full bg-navy text-cream px-6 py-3 text-sm font-semibold">Search</button>
+    {% if q %}<a href="{% url 'account_manager' %}" class="text-sm text-terra underline py-3">Clear</a>{% endif %}
+  </form>
+
+  <div class="overflow-x-auto bg-paper border border-navy/10 rounded-2xl mt-5">
+    <table class="w-full text-sm text-left min-w-[900px]">
+      <thead class="sticky top-0 bg-paper">
+        <tr>
+          <th>Username</th>
+          <th>First name</th>
+          <th>Full name</th>
+          <th>Zone / Congregation</th>
+          <th>Email</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for account in accounts %}
+        <tr class="border-t border-navy/5">
+          <td><strong>{{ account.username }}</strong></td>
+          <td>{{ account.first_name|default:"—" }}</td>
+          <td>{% if account.attendee_profile %}{{ account.attendee_profile.full_name }}{% else %}—{% endif %}</td>
+          <td>{% if account.attendee_profile %}{{ account.attendee_profile.zone_congregation }}{% else %}—{% endif %}</td>
+          <td>{{ account.email|default:"—" }}</td>
+          <td>
+            <div class="flex flex-wrap gap-2">
+              <form method="post" action="{% url 'account_reset_password' account.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="rounded-full border border-forest px-4 py-2 text-xs font-semibold text-forest hover:bg-forest hover:text-cream transition">
+                  Reset password
+                </button>
+              </form>
+              <form method="post" action="{% url 'account_delete' account.pk %}" onsubmit="return confirm('Delete {{ account.username }}?');">
+                {% csrf_token %}
+                <button type="submit" class="rounded-full border border-terra px-4 py-2 text-xs font-semibold text-terra hover:bg-terra hover:text-cream transition">
+                  Delete
+                </button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="6" class="py-8 text-center text-slate-500">
+            {% if q %}No accounts match “{{ q }}”.{% else %}No attendee accounts yet.{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="mt-5 text-xs text-slate-500">
+    Staff accounts are hidden here and cannot be changed. Accounts with attendance or
+    voucher records cannot be deleted until those records are removed.
+  </p>
+</section>
+{% endblock %}

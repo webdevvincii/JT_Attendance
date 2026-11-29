@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}Day Controls | Admin{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<section class="max-w-5xl mx-auto px-5 py-10">
+  <a href="{% url 'admin_dashboard' %}" class="text-sm text-sage hover:text-terra">← Back to dashboard</a>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="success-box mt-5">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold mt-6">
+    Conference management
+  </p>
+  <h1 class="font-display text-4xl font-bold mt-2">Day 1 &amp; Day 2 Controls</h1>
+  <p class="text-slate-600 mt-3 text-sm">
+    Use the toggle in the upper right of each card to turn that day's attendance on or
+    off. Each change saves immediately. Attendees can only redeem a voucher when that
+    day is on.
+  </p>
+
+  <div class="grid md:grid-cols-2 gap-5 mt-8">
+    {% for item in days %}
+      <div class="bg-paper border border-navy/10 rounded-3xl p-6">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <p class="text-xs uppercase tracking-[.2em] text-sage font-semibold">
+              Day {{ item.number }}
+            </p>
+            <h2 class="font-display text-2xl font-bold mt-2">{{ item.label }}</h2>
+          </div>
+
+          <form method="post" action="{% url 'day_toggle' item.number %}" class="shrink-0">
+            {% csrf_token %}
+            <input
+              type="hidden"
+              name="enabled"
+              value="{% if item.setting.attendance_enabled %}off{% else %}on{% endif %}"
+            >
+            <button
+              type="submit"
+              role="switch"
+              aria-checked="{% if item.setting.attendance_enabled %}true{% else %}false{% endif %}"
+              aria-label="Turn Day {{ item.number }} attendance {% if item.setting.attendance_enabled %}off{% else %}on{% endif %}"
+              title="Turn Day {{ item.number }} attendance {% if item.setting.attendance_enabled %}off{% else %}on{% endif %}"
+              class="relative inline-flex h-8 w-14 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-terra {% if item.setting.attendance_enabled %}bg-forest{% else %}bg-navy/20{% endif %}"
+            >
+              <span class="sr-only">{% if item.setting.attendance_enabled %}On{% else %}Off{% endif %}</span>
+              <span
+                class="inline-block h-6 w-6 transform rounded-full bg-cream shadow transition-transform {% if item.setting.attendance_enabled %}translate-x-7{% else %}translate-x-1{% endif %}"
+              ></span>
+            </button>
+          </form>
+        </div>
+
+        <p class="text-xs text-slate-500 mt-3">
+          Attendance:
+          <strong class="{% if item.setting.attendance_enabled %}text-forest{% else %}text-terra{% endif %}">
+            {% if item.setting.attendance_enabled %}On{% else %}Off{% endif %}
+          </strong>
+          · saves instantly
+        </p>
+
+        <p class="text-xs text-slate-500 mt-4">
+          {{ item.voucher_count }} voucher(s) generated · {{ item.used_count }} redeemed
+        </p>
+
+        <div class="mt-4 flex flex-wrap gap-3">
+          <a href="{% url 'admin_vouchers' item.number %}" class="rounded-full bg-navy text-cream px-5 py-2 text-sm font-semibold">
+            Manage vouchers →
+          </a>
+          <a href="{% url 'voucher_sheet' item.number %}" class="rounded-full border border-navy/20 px-5 py-2 text-sm">
+            Printable sheet ↗
+          </a>
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

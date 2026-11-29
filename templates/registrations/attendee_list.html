@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}{{ day_label }} Attendees{% endblock %}
+{% block content %}
+<section class="max-w-6xl mx-auto px-5 py-10">
+  <a href="{% url 'admin_dashboard' %}" class="text-sm text-sage hover:text-terra">← Back to dashboard</a>
+
+  <div class="flex flex-wrap justify-between items-end gap-4 mt-5">
+    <div>
+      <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">{{ day_date }}</p>
+      <h1 class="font-display text-4xl font-bold mt-2">{{ day_label }} Attendees</h1>
+      <p class="text-sm text-slate-600 mt-1">{{ count }} checked in</p>
+    </div>
+    <p class="text-xs text-slate-500">
+      Redeemed vouchers only · updates when the page is refreshed
+    </p>
+  </div>
+
+  <div class="overflow-x-auto bg-paper border border-navy/10 rounded-2xl mt-7">
+    <table class="w-full text-sm text-left min-w-[760px]">
+      <thead class="sticky top-0 bg-paper">
+        <tr>
+          <th>Username / First name</th>
+          <th>Full name</th>
+          <th>Zone / Congregation</th>
+          <th>Voucher used</th>
+          <th>Recorded at</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr class="border-t border-navy/5">
+          <td>
+            <strong>{{ row.username }}</strong>
+            {% if row.first_name != row.username %}
+            <span class="text-xs text-slate-500">({{ row.first_name }})</span>
+            {% endif %}
+          </td>
+          <td>{{ row.full_name }}</td>
+          <td>{{ row.zone }}</td>
+          <td class="font-mono tracking-wider">{{ row.voucher }}</td>
+          <td>{{ row.marked_at|date:"M d, Y H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="5" class="py-8 text-center text-slate-500">
+            No attendance recorded for {{ day_label }} yet.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

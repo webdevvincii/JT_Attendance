@@ -1,0 +1,74 @@
+{% extends "base.html" %} {% load static %} {% block title %}Blessed to Be a
+Blessing | Conference Registration{% endblock %} {% block content %}
+<section class="max-w-6xl mx-auto px-5 pt-7 md:pt-12">
+  <div class="poster-frame rounded-3xl overflow-hidden shadow-xl">
+    <img
+      src="{% static 'images/ya-image.jpg' %}"
+      alt="Blessed to be a Blessing — Young Adults and Young Professionals Gathering, December 8–9, 2026 at Fersal Hotel, Puerto Princesa City"
+      class="w-full h-auto block conference-hero-image"
+    />
+  </div>
+</section>
+<section class="max-w-4xl mx-auto px-5 py-12 md:py-16 text-center">
+  <p class="uppercase tracking-[.3em] text-xs text-sage font-semibold">
+    December 8–9, 2026 · 8:00 AM – 11:00 AM
+  </p>
+  <h1 class="font-display text-4xl md:text-6xl font-bold mt-4 leading-tight">
+    Blessed to Be a Blessing
+  </h1>
+  <p class="mt-4 text-slate-700">
+    Young Adults & Young Professionals Gathering
+  </p>
+  <p class="mt-2 text-sm text-slate-600">Fersal Hotel · Puerto Princesa City</p>
+  <div class="mt-9 grid md:grid-cols-2 gap-4 text-left">
+    <a
+      href="{% url 'user_dashboard' %}"
+      class="day-card group bg-navy text-cream rounded-2xl p-7 hover:-translate-y-1 transition"
+    >
+      <span class="text-xs uppercase tracking-[.25em] text-cream/70"
+        >December 8, 2026</span
+      >
+      <h2 class="font-display text-4xl font-bold mt-2">Day 1</h2>
+      <p class="mt-3 text-sm text-cream/80">
+        Open the Day 1 attendance registration form.
+      </p>
+      <span
+        class="inline-flex mt-7 rounded-full bg-cream text-navy px-5 py-3 text-sm font-semibold"
+        >Attendance for Day 1 →</span
+      >
+    </a>
+    <a
+      href="{% url 'user_dashboard' %}"
+      class="day-card group bg-forest text-cream rounded-2xl p-7 hover:-translate-y-1 transition"
+    >
+      <span class="text-xs uppercase tracking-[.25em] text-cream/70"
+        >December 9, 2026</span
+      >
+      <h2 class="font-display text-4xl font-bold mt-2">Day 2</h2>
+      <p class="mt-3 text-sm text-cream/80">
+        Open the Day 2 attendance registration form.
+      </p>
+      <span
+        class="inline-flex mt-7 rounded-full bg-cream text-navy px-5 py-3 text-sm font-semibold"
+        >Attendance for Day 2 →</span
+      >
+    </a>
+  </div>
+  <p class="text-xs text-slate-500 mt-7">
+    Please submit a separate registration for each day you plan to attend.
+    Already registered?
+    <a href="{% url 'user_dashboard' %}" class="text-terra font-semibold underline hover:text-navy">
+      Go to your attendee dashboard →
+    </a>
+  </p>
+  <p class="text-sm text-slate-600 mt-3">
+    Not in the uploaded attendee list?
+    <a
+      href="{% url 'walk_in_register' %}"
+      class="text-terra font-semibold underline hover:text-navy"
+    >
+      Create your account here →
+    </a>
+  </p>
+</section>
+{% endblock %}

@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Mark Attendance — {{ day_label }}{% endblock %}
+{% block header_actions %}
+<span class="text-sm text-slate-600">Signed in as {{ request.user.username }}</span>
+{% endblock %}
+{% block content %}
+<section class="max-w-xl mx-auto px-5 py-12">
+  <a href="{% url 'user_dashboard' %}" class="text-sm text-sage hover:text-terra">← Back to my dashboard</a>
+  <div class="bg-paper border border-navy/10 rounded-3xl p-7 md:p-9 shadow-sm mt-5">
+    <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">Attendance check-in</p>
+    <h1 class="font-display text-4xl font-bold mt-2">Mark Attendance</h1>
+    <p class="text-slate-600 mt-2 text-sm">{{ day_label }}</p>
+
+    <div class="mt-6 flex gap-3 text-sm">
+      <a href="{% url 'attendance_mark' 1 %}" class="rounded-full px-5 py-2 {% if day == 1 %}bg-navy text-cream{% else %}border border-navy/20{% endif %}">Day 1</a>
+      <a href="{% url 'attendance_mark' 2 %}" class="rounded-full px-5 py-2 {% if day == 2 %}bg-navy text-cream{% else %}border border-navy/20{% endif %}">Day 2</a>
+    </div>
+
+    {% if messages %}
+      {% for message in messages %}
+        <div class="success-box mt-5">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    {% if not open %}
+      <div class="error-box mt-6">
+        Attendance for Day {{ day }} is currently closed. Please wait for the organizers to open it.
+      </div>
+    {% endif %}
+
+    {% if already_marked %}
+      <div class="success-box mt-6">
+        Your attendance for Day {{ day }} has already been recorded. Thank you!
+      </div>
+    {% endif %}
+
+    {% if error %}<div class="error-box mt-5">{{ error }}</div>{% endif %}
+
+    {% if open and not already_marked %}
+      <form method="post" class="mt-7 space-y-5">
+        {% csrf_token %}
+        <div>
+          <label class="field-label" for="code">6-digit voucher code</label>
+          <input
+            class="form-control font-mono tracking-[.3em] text-center text-xl"
+            id="code"
+            name="code"
+            inputmode="numeric"
+            maxlength="6"
+            pattern="[0-9]{6}"
+            placeholder="000000"
+            required
+            autocomplete="off"
+          />
+          <p class="helptext">Each code can be used only once and only for its own day.</p>
+        </div>
+        <button type="submit" class="w-full rounded-full bg-forest text-cream py-4 font-semibold hover:bg-navy transition">
+          Submit attendance
+        </button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

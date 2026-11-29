@@ -1,0 +1,10 @@
+{
+  "recommendations": [
+    "ms-python.python",
+    "ms-python.vscode-pylance",
+    "ms-python.black-formatter",
+    "batisteo.vscode-django",
+    "bradlc.vscode-tailwindcss",
+    "eamodio.gitlens"
+  ]
+}

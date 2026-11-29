@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Print Event IDs{% endblock %}
+{% block content %}
+<div class="no-print max-w-6xl mx-auto px-5 py-6 flex flex-wrap justify-between items-center gap-4">
+  <div>
+    <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">Print sheet</p>
+    <h1 class="font-display text-3xl font-bold mt-1">{{ count }} event ID(s)</h1>
+  </div>
+  <div class="flex gap-3">
+    <a href="{% url 'id_preview' %}" class="rounded-full border border-navy/20 px-5 py-3 text-sm">Back</a>
+    <button type="button" onclick="window.print()" class="rounded-full bg-navy text-cream px-6 py-3 text-sm font-semibold">Print IDs</button>
+  </div>
+</div>
+
+<div id="print-area" class="print-grid">
+  {% for badge in badges %}
+    <img src="{% url 'id_badge_png' badge.pk %}?v={{ badge.pk }}-{{ badge.first_name|slugify }}" alt="Event ID for {{ badge.first_name }}">
+  {% endfor %}
+</div>
+{% endblock %}

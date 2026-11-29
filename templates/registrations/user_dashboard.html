@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}My Dashboard | JesusTouch_YA_2026{% endblock %}
+{% block content %}
+<section class="max-w-4xl mx-auto -mt-6">
+  {% if messages %}
+    {% for message in messages %}
+      <div class="{% if 'error' in message.tags %}error-box{% else %}success-box{% endif %} mt-5">
+        {{ message }}
+      </div>
+    {% endfor %}
+  {% endif %}
+<section class="max-w-6xl mx-auto px-5 pt-7 md:pt-12">
+  <div class="poster-frame rounded-3xl overflow-hidden shadow-xl">
+    <img
+      src="{% static 'images/btb.png' %}"
+      alt="Blessed to be a Blessing — Young Adults and Young Professionals Gathering, December 8–9, 2026 at Fersal Hotel, Puerto Princesa City"
+      class="w-full h-auto block conference-hero-image"
+    />
+  </div>
+</section>
+
+  <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold mt-3">
+    Attendee dashboard
+  </p>
+  <h1 class="font-display text-4xl font-bold mt-2">Welcome, {{ display_name }}!</h1>
+  <p class="text-slate-600 mt-3 text-sm">
+    Mark your attendance for each day you are attending. Your account was created from the
+    applicant sheet, so there is no need to register again here.
+  </p>
+
+  <div class="grid md:grid-cols-2 gap-5 mt-8">
+    {% for day in days %}
+      <div class="bg-paper border border-navy/40 rounded-3xl p-6">
+        <p class="text-xs uppercase tracking-[.2em] text-sage font-semibold">
+          Day {{ day.number }}
+        </p>
+        <h2 class="font-display text-2xl font-bold mt-2">{{ day.label }}</h2>
+
+        <div class="mt-5">
+          {% if day.marked %}
+            <div class="success-box">
+              ✓ Your attendance for Day {{ day.number }} has been recorded.
+            </div>
+          {% elif day.open %}
+            <button
+              type="button"
+              data-voucher-day="{{ day.number }}"
+              data-voucher-label="Day {{ day.number }}"
+              data-voucher-url="{% url 'attendance_mark' day.number %}"
+              class="w-full rounded-full bg-navy text-cream py-4 font-semibold hover:bg-forest transition"
+            >
+              Click this for Day {{ day.number }} Attendance
+            </button>
+            <p class="helptext text-center">
+              You will be asked for your unique 6-digit voucher code.
+            </p>
+          {% else %}
+            <div class="bg-slate-100 text-slate-600 rounded-full py-4 px-5 text-sm text-center">
+              Attendance for Day {{ day.number }} is not open yet.
+            </div>
+          {% endif %}
+        </div>
+      </div>
+    {% endfor %}
+  </div>
+
+  {% if logs %}
+    <div class="mt-9 bg-paper border border-navy/10 rounded-2xl p-5">
+      <h2 class="font-display text-2xl font-bold">Your attendance record</h2>
+      <div class="overflow-x-auto mt-4">
+        <table class="w-full text-sm text-left">
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Voucher</th>
+              <th>Recorded at</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for log in logs %}
+              <tr>
+                <td>Day {{ log.day }}</td>
+                <td class="font-mono tracking-wider">{{ log.voucher.code }}</td>
+                <td>{{ log.marked_at|date:"M d, Y H:i" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  <p class="mt-6 text-xs text-slate-500">
+    Need help? Contact the organizers. Each voucher works once and only for its own day.
+  </p>
+</section>
+
+<div id="voucher-modal" class="hidden fixed inset-0 z-50">
+  <div class="absolute inset-0 bg-navy/60" data-close-voucher></div>
+  <div id="voucher-dialog" class="relative bg-paper rounded-3xl p-7 md:p-9 max-w-md mx-auto mt-24 shadow-xl border border-navy/10">
+    <p class="text-xs uppercase tracking-[.2em] text-sage font-semibold">Attendance check-in</p>
+    <h2 class="font-display text-3xl font-bold mt-2">Enter voucher code</h2>
+    <p class="text-sm text-slate-600 mt-1" id="voucher-day-label">Day</p>
+
+    <form id="voucher-form" method="post" class="mt-6 space-y-5">
+      {% csrf_token %}
+      <div>
+        <label class="field-label" for="voucher-code">6-digit voucher code</label>
+        <input
+          class="form-control font-mono text-center text-2xl tracking-[.35em]"
+          id="voucher-code"
+          name="code"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9]{6}"
+          maxlength="6"
+          placeholder="000000"
+          required
+        />
+        <p class="helptext">Type the code printed on your voucher slip.</p>
+      </div>
+      <div class="flex gap-3">
+        <button type="button" data-close-voucher class="flex-1 rounded-full border border-navy/20 py-3 text-sm font-semibold">
+          Cancel
+        </button>
+        <button type="submit" class="flex-1 rounded-full bg-forest text-cream py-3 text-sm font-semibold">
+          Submit
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

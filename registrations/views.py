@@ -1,0 +1,826 @@
+import csv
+import io
+import zipfile
+
+from django.contrib import messages
+from django.contrib.auth import authenticate, get_user_model, login, logout
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError, Q
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render, redirect
+from django.urls import reverse
+from django.utils.text import slugify
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
+from .forms import (
+    AccountCreateForm,
+    IDBadgeForm,
+    IDUploadForm,
+    RegistrationForm,
+    WalkInRegistrationForm,
+)
+from .id_cards import extract_first_name, read_attendees, render_badge
+from .models import (
+    AttendanceLog,
+    AttendanceVoucher,
+    AttendeeProfile,
+    ConferenceDaySetting,
+    ConferenceRegistration,
+    EventID,
+    generate_voucher_code,
+)
+
+DAY_LABELS = {"day1": "Day 1", "day2": "Day 2"}
+DAY_DATES = {"day1": "December 8, 2026", "day2": "December 9, 2026"}
+ATTENDANCE_DAY_BY_SLUG = {"day1": 1, "day2": 2}
+ACCOUNT_PASSWORD = "YA2026"
+ATTENDANCE_DAY_LABELS = {
+    1: "Day 1 — December 8, 2026",
+    2: "Day 2 — December 9, 2026",
+}
+
+
+def _get_day_settings():
+    """Return the Day 1 and Day 2 setting rows, creating them if missing."""
+    settings = {}
+    for day in (1, 2):
+        setting, _ = ConferenceDaySetting.objects.get_or_create(day=day)
+        settings[day] = setting
+    return settings
+
+
+def _attendance_rows(day):
+    """Return staff-friendly check-in rows for one conference day."""
+    logs = (
+        AttendanceLog.objects.filter(day=day)
+        .select_related("user", "voucher", "user__attendee_profile")
+        .order_by("-marked_at")
+    )
+    rows = []
+    for log in logs:
+        profile = getattr(log.user, "attendee_profile", None)
+        rows.append({
+            "username": log.user.username,
+            "first_name": log.user.first_name or log.user.username,
+            "full_name": (
+                (profile.full_name if profile else "")
+                or log.user.get_full_name()
+                or log.user.first_name
+                or log.user.username
+            ),
+            "zone": (profile.zone_congregation if profile else "") or "—",
+            "voucher": log.voucher.code,
+            "marked_at": log.marked_at,
+        })
+    return rows
+
+
+def _generate_vouchers(day, count=100):
+    """Add ``count`` new unique 6-digit vouchers for a day."""
+    existing = set(AttendanceVoucher.objects.values_list("code", flat=True))
+    codes = []
+    attempts = 0
+    while len(codes) < count and attempts < count * 50:
+        code = generate_voucher_code()
+        attempts += 1
+        if code in existing:
+            continue
+        existing.add(code)
+        codes.append(code)
+    if codes:
+        with transaction.atomic():
+            AttendanceVoucher.objects.bulk_create(
+                [AttendanceVoucher(day=day, code=code) for code in codes]
+            )
+    return len(codes)
+
+
+def _clean_email(value):
+    """Normalize the domain part of an email, keeping blank values blank."""
+    email = (value or "").strip()
+    if not email or "@" not in email:
+        return email
+    name, _, domain = email.rpartition("@")
+    return f"{name}@{domain.lower()}"
+
+
+def _username_base(first_name):
+    """Build a Django-friendly base username from an attendee's first name."""
+    return slugify(first_name).replace("-", "_")[:140] or "attendee"
+
+
+def _sync_attendee_users(attendees):
+    """Create or update User accounts for uploaded attendees.
+
+    Existing users are matched by email (case-insensitively). New usernames are
+    derived from the first name and only get a numeric suffix when the plain
+    name is already taken. Staff accounts are never modified.
+
+    Returns ``(created, updated, skipped_staff)`` counts.
+    """
+    User = get_user_model()
+    created = updated = skipped_staff = 0
+    reserved = {name.lower() for name in User.objects.values_list("username", flat=True)}
+
+    for attendee in attendees:
+        first_name = attendee["first_name"]
+        email = _clean_email(attendee["email"])
+        base = _username_base(first_name)
+
+        # Without an email there is no safe way to identify a returning person,
+        # so always create a fresh (uniquely suffixed) account.
+        user = User.objects.filter(email__iexact=email).first() if email else None
+
+        profile_defaults = {
+            "full_name": attendee.get("full_name") or first_name,
+            "zone_congregation": attendee.get("zone_congregation", ""),
+        }
+
+        if user is not None:
+            if user.is_staff:
+                skipped_staff += 1
+                continue
+            user.first_name = first_name
+            if email:
+                user.email = email
+            # The requested password is applied on every upload.
+            user.set_password(ACCOUNT_PASSWORD)
+            with transaction.atomic():
+                user.save()
+                AttendeeProfile.objects.update_or_create(
+                    user=user, defaults=profile_defaults
+                )
+            updated += 1
+            continue
+
+        for attempt in range(50):
+            candidate = base if attempt == 0 else f"{base}{attempt + 1}"
+            if candidate.lower() in reserved:
+                continue
+            user = User(username=candidate, first_name=first_name, email=email)
+            user.set_password(ACCOUNT_PASSWORD)
+            try:
+                with transaction.atomic():
+                    user.save()
+                    AttendeeProfile.objects.update_or_create(
+                        user=user, defaults=profile_defaults
+                    )
+            except IntegrityError:
+                # Another process won the username race; try the next suffix.
+                continue
+            reserved.add(candidate.lower())
+            created += 1
+            break
+        else:
+            raise RuntimeError(f"Could not allocate a unique username for {first_name!r}.")
+
+    return created, updated, skipped_staff
+
+def home(request):
+    return render(request, "registrations/home.html")
+
+def _register(request, day):
+    if request.user.is_authenticated:
+        # Account holders use their dashboard instead of the public form.
+        return redirect("user_dashboard")
+    if day not in DAY_LABELS:
+        return redirect("home")
+    form = RegistrationForm(request.POST or None, request.FILES or None, day=day)
+    if request.method == "POST" and form.is_valid():
+        try:
+            # The savepoint keeps the request usable if a concurrent submission
+            # wins the database's unique-constraint race.
+            with transaction.atomic():
+                registration = form.save()
+        except IntegrityError:
+            form.add_error(None, "A registration with the same name and zone for this day may already exist. Please contact the organizers if you need help.")
+        else:
+            request.session["registration_name"] = registration.full_name
+            request.session["registration_day"] = registration.get_day_display()
+            return redirect("registration_success")
+    return render(request, "registrations/register.html", {
+        "form": form, "day": day, "day_label": DAY_LABELS[day], "day_date": DAY_DATES[day]
+    })
+
+def register_day1(request):
+    return _register(request, "day1")
+
+def register_day2(request):
+    return _register(request, "day2")
+
+def registration_success(request):
+    name = request.session.pop("registration_name", None)
+    day = request.session.pop("registration_day", None)
+    if not name:
+        return redirect("home")
+    return render(request, "registrations/success.html", {"name": name, "day": day})
+
+
+@require_http_methods(["GET", "POST"])
+def walk_in_register(request):
+    """Create an account for attendees not present in the uploaded sheet."""
+    if request.user.is_authenticated:
+        return redirect("user_dashboard")
+
+    form = WalkInRegistrationForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        full_name = form.cleaned_data["full_name"]
+        zone = form.cleaned_data["zone_congregation"]
+        first_name = extract_first_name(full_name)
+
+        if not first_name:
+            form.add_error("full_name", "Please enter a name with at least one word.")
+        else:
+            existing = AttendeeProfile.objects.filter(
+                full_name__iexact=full_name, zone_congregation__iexact=zone
+            ).select_related("user").first()
+
+            if existing is not None:
+                user = existing.user
+                user.first_name = first_name
+                user.set_password(ACCOUNT_PASSWORD)
+                user.save()
+                messages.success(
+                    request,
+                    f"An account already exists for you. Your username is {user.username} "
+                    f"and your password is {ACCOUNT_PASSWORD}. Please log in below.",
+                )
+                return redirect("user_login")
+
+            User = get_user_model()
+            base = _username_base(first_name)
+            reserved = {
+                name.lower() for name in User.objects.values_list("username", flat=True)
+            }
+            created = False
+            for attempt in range(50):
+                username = base if attempt == 0 else f"{base}{attempt + 1}"
+                if username.lower() in reserved:
+                    continue
+                try:
+                    with transaction.atomic():
+                        profile = AttendeeProfile.create_walk_in(
+                            full_name=full_name,
+                            zone_congregation=zone,
+                            username=username,
+                            first_name=first_name,
+                            password=ACCOUNT_PASSWORD,
+                        )
+                except IntegrityError:
+                    continue
+                reserved.add(username.lower())
+                created = True
+                break
+
+            if not created:
+                form.add_error(
+                    None, "Could not create an account. Please contact the organizers."
+                )
+            else:
+                messages.success(
+                    request,
+                    f"Account created. Your username is {profile.user.username} "
+                    f"and your password is {ACCOUNT_PASSWORD}. Please log in below.",
+                )
+                return redirect("user_login")
+
+    return render(request, "registrations/walk_in_register.html", {"form": form})
+
+
+@login_required(login_url="user_login")
+def user_dashboard(request):
+    """Attendee home: per-day attendance buttons and recorded confirmations."""
+    setting_map = _get_day_settings()
+    marked_days = set(
+        AttendanceLog.objects.filter(user=request.user).values_list("day", flat=True)
+    )
+    days = []
+    for day in (1, 2):
+        setting = setting_map[day]
+        marked = day in marked_days
+        days.append({
+            "number": day,
+            "label": ATTENDANCE_DAY_LABELS[day],
+            "open": setting.attendance_enabled,
+            "marked": marked,
+            "can_mark": setting.attendance_enabled and not marked,
+        })
+
+    logs = AttendanceLog.objects.filter(user=request.user).select_related(
+        "voucher"
+    ).order_by("-marked_at")
+    return render(request, "registrations/user_dashboard.html", {
+        "days": days,
+        "logs": logs,
+        "display_name": request.user.first_name or request.user.username,
+    })
+
+
+@require_http_methods(["GET", "POST"])
+def user_logout(request):
+    if request.user.is_authenticated:
+        logout(request)
+    return redirect("home")
+
+
+def staff_required(user):
+    return user.is_authenticated and user.is_staff
+
+@require_http_methods(["GET", "POST"])
+def admin_login(request):
+    if request.user.is_authenticated and request.user.is_staff:
+        return redirect("admin_dashboard")
+    error = None
+    if request.method == "POST":
+        username = request.POST.get("username", "").strip()
+        password = request.POST.get("password", "")
+        user = authenticate(request, username=username, password=password)
+        if user and user.is_staff:
+            login(request, user)
+            return redirect("admin_dashboard")
+        error = "Invalid staff login. Please try again."
+    return render(request, "registrations/admin_login.html", {"error": error})
+
+@require_http_methods(["GET", "POST"])
+def admin_logout(request):
+    if request.user.is_authenticated:
+        logout(request)
+    return redirect("home")
+
+@user_passes_test(staff_required, login_url="admin_login")
+def admin_dashboard(request):
+    attendance_days = []
+    for slug, day in ATTENDANCE_DAY_BY_SLUG.items():
+        rows = _attendance_rows(day)
+        attendance_days.append({
+            "number": day,
+            "slug": slug,
+            "label": ATTENDANCE_DAY_LABELS[day],
+            "count": len(rows),
+        })
+    return render(request, "registrations/staff_dashboard.html", {
+        "attendance_days": attendance_days,
+        "account_count": get_user_model().objects.filter(is_staff=False).count(),
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def account_manager(request):
+    """List attendee accounts and add new ones with the shared password."""
+    User = get_user_model()
+    accounts = (
+        User.objects.filter(is_staff=False)
+        .select_related("attendee_profile")
+        .order_by("username")
+    )
+    q = request.GET.get("q", "").strip()
+    if q:
+        accounts = accounts.filter(
+            Q(username__icontains=q)
+            | Q(first_name__icontains=q)
+            | Q(email__icontains=q)
+            | Q(attendee_profile__full_name__icontains=q)
+            | Q(attendee_profile__zone_congregation__icontains=q)
+        )
+
+    if request.method == "POST":
+        form = AccountCreateForm(request.POST)
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                with transaction.atomic():
+                    user = User.objects.create_user(
+                        username=data["username"],
+                        password=ACCOUNT_PASSWORD,
+                        first_name=extract_first_name(data["full_name"]),
+                        email=data["email"],
+                    )
+                    AttendeeProfile.objects.create(
+                        user=user,
+                        full_name=data["full_name"],
+                        zone_congregation=data["zone_congregation"],
+                        is_walk_in=True,
+                    )
+            except IntegrityError:
+                form.add_error("username", "That username is already taken.")
+            else:
+                messages.success(
+                    request,
+                    f"Created account {user.username}. Password: {ACCOUNT_PASSWORD}.",
+                )
+                return redirect("account_manager")
+    else:
+        form = AccountCreateForm()
+
+    return render(request, "registrations/account_manager.html", {
+        "accounts": accounts,
+        "count": accounts.count(),
+        "q": q,
+        "form": form,
+        "account_password": ACCOUNT_PASSWORD,
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def account_reset_password(request, pk):
+    """Reset one attendee account back to the shared conference password."""
+    user = get_object_or_404(get_user_model(), pk=pk, is_staff=False)
+    user.set_password(ACCOUNT_PASSWORD)
+    user.save(update_fields=["password"])
+    messages.success(
+        request, f"Password for {user.username} reset to {ACCOUNT_PASSWORD}."
+    )
+    return redirect("account_manager")
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def account_delete(request, pk):
+    """Delete one attendee account, unless attendance records still reference it."""
+    user = get_object_or_404(get_user_model(), pk=pk, is_staff=False)
+    username = user.username
+    try:
+        user.delete()
+    except ProtectedError:
+        messages.error(
+            request,
+            f"Cannot delete {username}: attendance or voucher records still reference it.",
+        )
+    else:
+        messages.success(request, f"Deleted account {username}.")
+    return redirect("account_manager")
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def admin_days(request):
+    """Staff controls for turning each day's attendance on or off."""
+    setting_map = _get_day_settings()
+    days = []
+    for day in (1, 2):
+        vouchers = AttendanceVoucher.objects.filter(day=day)
+        days.append({
+            "number": day,
+            "label": ATTENDANCE_DAY_LABELS[day],
+            "setting": setting_map[day],
+            "voucher_count": vouchers.count(),
+            "used_count": vouchers.filter(is_used=True).count(),
+        })
+    return render(request, "registrations/admin_days.html", {"days": days})
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def day_toggle(request, day):
+    """Turn a day's attendance on/off immediately and save it."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        return redirect("admin_days")
+    setting = _get_day_settings()[day]
+    setting.attendance_enabled = request.POST.get("enabled") == "on"
+    setting.save()
+    state = "on" if setting.attendance_enabled else "off"
+    messages.success(request, f"Day {day} attendance is now {state}.")
+    return redirect("admin_days")
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def admin_vouchers(request, day):
+    """List generated vouchers for one day."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        return redirect("admin_days")
+    vouchers = AttendanceVoucher.objects.filter(day=day).order_by("code")
+    total = vouchers.count()
+    used = vouchers.filter(is_used=True).count()
+    return render(request, "registrations/admin_vouchers.html", {
+        "day": day,
+        "day_label": ATTENDANCE_DAY_LABELS[day],
+        "vouchers": vouchers,
+        "total": total,
+        "used": used,
+        "available": total - used,
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def voucher_generate(request, day):
+    """Generate 100 additional unique single-use vouchers for a day."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        return redirect("admin_days")
+    created = _generate_vouchers(day, 100)
+    messages.success(request, f"Generated {created} new voucher(s) for Day {day}.")
+    return redirect("admin_vouchers", day=day)
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def voucher_clear(request, day):
+    """Delete all vouchers and check-ins for one day so codes can be regenerated."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        return redirect("admin_days")
+    with transaction.atomic():
+        checks = AttendanceLog.objects.filter(day=day).count()
+        vouchers = AttendanceVoucher.objects.filter(day=day).count()
+        AttendanceLog.objects.filter(day=day).delete()
+        AttendanceVoucher.objects.filter(day=day).delete()
+    if checks or vouchers:
+        messages.success(
+            request,
+            f"Cleared {vouchers} voucher(s) and {checks} check-in(s) for Day {day}. "
+            "Generate fresh codes when ready.",
+        )
+    else:
+        messages.success(request, f"Day {day} already has no vouchers or check-ins.")
+    return redirect("admin_vouchers", day=day)
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def voucher_sheet(request, day):
+    """Printable, cuttable voucher sheet (100 slips per page)."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        return redirect("admin_days")
+    paper = request.GET.get("paper", "a4")
+    if paper not in {"a4", "letter"}:
+        paper = "a4"
+    vouchers = list(AttendanceVoucher.objects.filter(day=day).order_by("code"))
+    pages = [vouchers[i:i + 100] for i in range(0, len(vouchers), 100)] or [[]]
+    return render(request, "registrations/voucher_sheet.html", {
+        "day": day,
+        "day_label": ATTENDANCE_DAY_LABELS[day],
+        "pages": pages,
+        "count": len(vouchers),
+        "paper": paper,
+        "attendance_enabled": _get_day_settings()[day].attendance_enabled,
+    })
+
+
+@require_http_methods(["GET", "POST"])
+def user_login(request):
+    """Attendee sign-in; successful login goes to the user dashboard."""
+    if request.user.is_authenticated:
+        return redirect("user_dashboard")
+    error = None
+    if request.method == "POST":
+        username = request.POST.get("username", "").strip()
+        password = request.POST.get("password", "")
+        user = authenticate(request, username=username, password=password)
+        if user is not None:
+            login(request, user)
+            next_url = request.POST.get("next") or request.GET.get("next")
+            if next_url and next_url.startswith("/"):
+                return redirect(next_url)
+            return redirect("user_dashboard")
+        error = "Invalid username or password."
+    return render(request, "registrations/attendance_login.html", {"error": error})
+
+
+# Backward-compatible alias for older imports.
+attendance_login = user_login
+
+
+@login_required(login_url="user_login")
+@require_http_methods(["GET", "POST"])
+def attendance_mark(request, day):
+    """Redeem a 6-digit voucher for one day and confirm on the dashboard."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        messages.error(request, "Invalid attendance day. Please choose Day 1 or Day 2.")
+        return redirect("user_dashboard")
+
+    setting = _get_day_settings()[day]
+    already_marked = AttendanceLog.objects.filter(user=request.user, day=day).exists()
+    error = None
+
+    if request.method == "POST":
+        if already_marked:
+            error = f"Your attendance for Day {day} has already been recorded."
+        elif not setting.attendance_enabled:
+            error = (
+                f"Attendance for Day {day} is currently closed. "
+                "Please wait for the organizers to open it."
+            )
+        else:
+            code = request.POST.get("code", "").strip()
+            if len(code) != 6 or not code.isdigit():
+                error = "Enter a valid 6-digit voucher code."
+            else:
+                try:
+                    AttendanceLog.mark(user=request.user, day=day, code=code)
+                except AttendanceVoucher.DoesNotExist:
+                    error = "That voucher code was not found. Please check the slip and try again."
+                except ValidationError as exc:
+                    error = exc.messages[0] if hasattr(exc, "messages") else str(exc)
+                else:
+                    messages.success(
+                        request, f"Day {day} attendance recorded successfully."
+                    )
+                    return redirect("user_dashboard")
+
+    if error:
+        messages.error(request, error)
+        return redirect("user_dashboard")
+
+    return render(request, "registrations/attendance_mark.html", {
+        "day": day,
+        "day_label": ATTENDANCE_DAY_LABELS[day],
+        "open": setting.attendance_enabled,
+        "error": error,
+        "already_marked": already_marked,
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def attendee_list(request, day):
+    """Show live voucher check-ins for one conference day."""
+    if day not in ATTENDANCE_DAY_BY_SLUG:
+        return redirect("admin_dashboard")
+    day_number = ATTENDANCE_DAY_BY_SLUG[day]
+    rows = _attendance_rows(day_number)
+    return render(request, "registrations/attendee_list.html", {
+        "rows": rows,
+        "day": day,
+        "day_number": day_number,
+        "day_label": ATTENDANCE_DAY_LABELS[day_number],
+        "day_date": DAY_DATES[day],
+        "count": len(rows),
+    })
+
+@user_passes_test(staff_required, login_url="admin_login")
+def export_attendees(request, day):
+    if day not in DAY_LABELS:
+        return redirect("admin_dashboard")
+    records = ConferenceRegistration.objects.filter(day=day).order_by("full_name")
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{day}_attendees.csv"'
+    response.write("\ufeff")
+    writer = csv.writer(response)
+    writer.writerow(["Full Name", "Zone / Congregation", "Day", "Payment Status", "Payment Method", "Receipt", "Registered At"])
+    for r in records:
+        writer.writerow([r.full_name, r.zone_congregation, r.get_day_display(), r.get_payment_status_display(),
+                         r.get_payment_method_display(), r.receipt.url if r.receipt else "", r.created_at.strftime("%Y-%m-%d %H:%M")])
+    return response
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def id_generator(request):
+    """Upload an applicant spreadsheet to regenerate IDs and sync accounts."""
+    if request.method == "POST":
+        form = IDUploadForm(request.POST, request.FILES)
+        if form.is_valid():
+            upload = form.cleaned_data["spreadsheet"]
+            try:
+                attendees = read_attendees(upload)
+            except Exception as exc:
+                form.add_error("spreadsheet", f"Could not read the spreadsheet: {exc}")
+            else:
+                if not attendees:
+                    form.add_error("spreadsheet", "No names were found in the spreadsheet.")
+                else:
+                    try:
+                        with transaction.atomic():
+                            created, updated, skipped = _sync_attendee_users(attendees)
+                            EventID.objects.all().delete()
+                            EventID.objects.bulk_create([
+                                EventID(
+                                    full_name=row["full_name"],
+                                    first_name=row["first_name"],
+                                    email=_clean_email(row["email"]),
+                                    source_file=upload.name,
+                                )
+                                for row in attendees
+                            ])
+                    except (IntegrityError, RuntimeError) as exc:
+                        form.add_error("spreadsheet", f"Could not save accounts or badges: {exc}")
+                    else:
+                        note = f"Generated {len(attendees)} event ID(s)."
+                        changes = []
+                        if created:
+                            changes.append(f"created {created} account(s)")
+                        if updated:
+                            changes.append(f"updated {updated} account(s)")
+                        if skipped:
+                            changes.append(f"skipped {skipped} staff account(s)")
+                        if changes:
+                            note += " Accounts: " + ", ".join(changes) + "."
+                        messages.success(request, note)
+                        return redirect("id_preview")
+    else:
+        form = IDUploadForm()
+    return render(request, "registrations/id_generator.html", {
+        "form": form,
+        "count": EventID.objects.count(),
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def id_add(request):
+    """Add one badge by typing the attendee name."""
+    if request.method == "POST":
+        form = IDBadgeForm(request.POST)
+        if form.is_valid():
+            name = form.cleaned_data["name"]
+            first_name = extract_first_name(name)
+            if not first_name:
+                form.add_error("name", "Enter a name with at least one letter.")
+            else:
+                EventID.objects.create(
+                    full_name=name,
+                    first_name=first_name,
+                    source_file="Manual entry",
+                )
+                messages.success(request, f"Added event ID for {first_name.capitalize()}.")
+                return redirect("id_preview")
+    else:
+        form = IDBadgeForm()
+    return render(request, "registrations/id_add.html", {"form": form})
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def id_edit(request, pk):
+    """Update the name of one generated badge."""
+    badge = EventID.objects.filter(pk=pk).first()
+    if badge is None:
+        messages.error(
+            request,
+            "That event ID no longer exists. Reload the badge list and try again.",
+        )
+        return redirect("id_preview")
+    form = IDBadgeForm(request.POST)
+    if form.is_valid():
+        name = form.cleaned_data["name"]
+        first_name = extract_first_name(name)
+        if not first_name:
+            form.add_error("name", "Enter a name with at least one letter.")
+        else:
+            badge.full_name = name
+            badge.first_name = first_name
+            badge.save(update_fields=["full_name", "first_name"])
+            messages.success(request, f"Updated event ID {badge.badge_number}.")
+            return redirect("id_preview")
+    messages.error(request, "Could not update that ID. Check the name.")
+    return redirect("id_preview")
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["POST"])
+def id_clear(request):
+    """Remove all generated event IDs."""
+    removed = EventID.objects.count()
+    EventID.objects.all().delete()
+    messages.success(request, f"Cleared {removed} generated event ID(s).")
+    return redirect("id_generator")
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@never_cache
+def id_preview(request):
+    badges = list(EventID.objects.all())
+    if not badges:
+        return redirect("id_generator")
+    badge_forms = [
+        (badge, IDBadgeForm(initial={"name": badge.first_name}))
+        for badge in badges
+    ]
+    return render(request, "registrations/id_preview.html", {
+        "badges": badges,
+        "badge_forms": badge_forms,
+        "count": len(badges),
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def id_print(request):
+    badges = EventID.objects.all()
+    if not badges.exists():
+        return redirect("id_generator")
+    return render(request, "registrations/id_print.html", {
+        "badges": badges,
+        "count": badges.count(),
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def id_badge_png(request, pk):
+    badge = get_object_or_404(EventID, pk=pk)
+    response = HttpResponse(render_badge(badge), content_type="image/png")
+    disposition = "attachment" if request.GET.get("download") else "inline"
+    response["Content-Disposition"] = f'{disposition}; filename="{badge.badge_number}.png"'
+    # Always serve the current ID template, not a browser-cached older badge.
+    response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response["Pragma"] = "no-cache"
+    return response
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def id_badges_zip(request):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for badge in EventID.objects.all():
+            archive.writestr(f"{badge.badge_number}_{badge.first_name}.png", render_badge(badge))
+    response = HttpResponse(buffer.getvalue(), content_type="application/zip")
+    response["Content-Disposition"] = 'attachment; filename="event_ids.zip"'
+    response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response["Pragma"] = "no-cache"
+    return response

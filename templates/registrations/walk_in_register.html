@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Walk-in Registration | JesusTouch_YA_2026{% endblock %}
+{% block content %}
+<section class="max-w-xl mx-auto px-5 py-12">
+  <a href="{% url 'home' %}" class="text-sm text-sage hover:text-terra">← Back to conference page</a>
+
+  <div class="bg-paper border border-navy/10 rounded-3xl p-7 md:p-9 shadow-sm mt-6">
+    <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">Walk-in attendee</p>
+    <h1 class="font-display text-4xl font-bold mt-2">Create Your Account</h1>
+    <p class="text-slate-600 mt-3 text-sm">
+      If your name is not yet in the uploaded attendee list, enter your details here.
+      Your first name will be your username and your password will be
+      <strong>YA2026</strong>. You will be sent to the login page afterward.
+    </p>
+
+    {% if messages %}
+      {% for message in messages %}
+        <div class="success-box mt-5">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+
+    <form method="post" class="mt-8 space-y-5">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="error-box">{{ form.non_field_errors }}</div>{% endif %}
+      <div>
+        <label for="{{ form.full_name.id_for_label }}" class="field-label">Name</label>
+        {{ form.full_name }}
+        {{ form.full_name.errors }}
+      </div>
+      <div>
+        <label for="{{ form.zone_congregation.id_for_label }}" class="field-label">Zone / Congregation</label>
+        {{ form.zone_congregation }}
+        {{ form.zone_congregation.errors }}
+      </div>
+      <button type="submit" class="w-full rounded-full bg-navy text-cream py-4 font-semibold hover:bg-forest transition">
+        Create account &amp; continue to login
+      </button>
+    </form>
+
+    <p class="text-xs text-slate-500 mt-5">
+      Already have an account? <a class="underline" href="{% url 'user_login' %}">Sign in here</a>.
+    </p>
+  </div>
+</section>
+{% endblock %}

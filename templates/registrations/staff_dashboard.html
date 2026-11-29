@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<section class="max-w-6xl mx-auto px-5 py-10">
+  <div class="flex flex-wrap justify-between items-end gap-4">
+    <div class="flex items-center gap-4">
+      <img
+        src="{% static 'images/logo-circle.png' %}"
+        alt="JESUS TOUCH logo"
+        class="dashboard-logo"
+      />
+      <div>
+        <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">
+          Conference management
+        </p>
+        <h1 class="font-display text-4xl font-bold mt-2">Admin Dashboard</h1>
+        <p class="text-sm text-slate-600 mt-1">
+          Welcome, {{ request.user.username }}
+        </p>
+      </div>
+    </div>
+    <a
+      href="{% url 'admin_logout' %}"
+      class="border border-red-500 text-red-600 hover:scale-105 transition-transform rounded-full px-5 py-2 text-sm font-semibold"
+      >Log out</a
+    >
+  </div>
+
+  <div class="mt-7 bg-paper border border-navy/10 rounded-3xl overflow-hidden">
+    <img
+      src="{% static 'images/ya-image.jpg' %}"
+      alt="Blessed to Be a Blessing conference theme artwork"
+      class="w-full h-auto block"
+    />
+    <div
+      class="px-5 py-3 text-xs uppercase tracking-[.2em] text-sage border-t border-navy/10"
+    >
+      Conference theme · JESUS TOUCH
+    </div>
+  </div>
+
+  <div class="grid md:grid-cols-2 gap-4 mt-8">
+    {% for item in attendance_days %}
+    <a
+      href="{% url 'attendee_list' item.slug %}"
+      class="bg-navy text-cream rounded-2xl p-7 {% if not forloop.first %}bg-forest{% endif %}"
+    >
+      <span class="text-xs tracking-widest uppercase text-cream/70"
+        >{{ item.label }}</span
+      >
+      <h2 class="font-display text-3xl mt-2">Day {{ item.number }} Attendees</h2>
+      <p class="mt-2 text-sm text-cream/75">{{ item.count }} checked in</p>
+      <span
+        class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
+        >View attendance →</span
+      >
+    </a>
+    {% endfor %}
+
+    <a
+      href="{% url 'id_generator' %}"
+      class="bg-terra text-cream rounded-2xl p-7 md:col-span-2"
+    >
+      <span class="text-xs tracking-widest uppercase text-cream/80"
+        >Attendee badges</span
+      >
+      <h2 class="font-display text-3xl mt-2">Generate Event IDs</h2>
+      <p class="mt-2 text-sm text-cream/85">
+        Upload the applicant Excel file, add IDs manually, then print badges or
+        download PNG images.
+      </p>
+      <span
+        class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
+        >Open ID generator →</span
+      >
+    </a>
+    <a
+      href="{% url 'admin_days' %}"
+      class="bg-sage text-cream rounded-2xl p-7 md:col-span-2"
+    >
+      <span class="text-xs tracking-widest uppercase text-cream/80"
+        >Day controls &amp; vouchers</span
+      >
+      <h2 class="font-display text-3xl mt-2">Manage Day 1 &amp; Day 2</h2>
+      <p class="mt-2 text-sm text-cream/85">
+        Open or close each day, generate 100 single-use vouchers, and print cuttable sheets.
+      </p>
+      <span
+        class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
+        >Open day controls →</span
+      >
+    </a>
+    <a
+      href="{% url 'account_manager' %}"
+      class="bg-forest text-cream rounded-2xl p-7 md:col-span-2"
+    >
+      <span class="text-xs tracking-widest uppercase text-cream/80"
+        >Account Management</span
+      >
+      <h2 class="font-display text-3xl mt-2">Manage Accounts</h2>
+      <p class="mt-2 text-sm text-cream/85">
+        {{ account_count }} attendee account(s). Add an account, reset a password to
+        YA2026, or remove an account.
+      </p>
+      <span
+        class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
+        >Open account management →</span
+      >
+    </a>
+  </div>
+
+  <p class="mt-9 text-xs text-slate-500">
+    For full record management, use the secure
+    <a class="underline" href="/django-admin/">Django Admin</a>.
+  </p>
+</section>
+{% endblock %}

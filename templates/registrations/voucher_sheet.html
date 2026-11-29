@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Printable Vouchers — {{ day_label }}{% endblock %}
+{% block extra_head %}
+<style>
+  /* 100 slips = 20 rows x 5 columns, sized to fit one A4 or Letter sheet. */
+  #print-area {
+    padding: 0;
+  }
+
+  .voucher-page {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 1.2mm;
+    margin: 0;
+  }
+
+  .voucher-slip {
+    box-sizing: border-box;
+    height: 11.5mm;
+    border: 1px dashed #071f34;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .voucher-slip strong {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 11pt;
+    letter-spacing: 0.08em;
+    line-height: 1;
+    color: #071f34;
+  }
+
+  .voucher-slip span {
+    font-size: 6pt;
+    letter-spacing: 0.05em;
+    line-height: 1.1;
+    margin-top: 0.6mm;
+    color: #071f34;
+  }
+
+  /* Preview on phones; printing still uses the fixed 5-column layout below. */
+  @media screen and (max-width: 640px) {
+    .voucher-page {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.4rem;
+    }
+
+    .voucher-slip {
+      height: auto;
+      min-height: 3rem;
+      padding: 0.35rem;
+    }
+
+    .voucher-slip strong {
+      font-size: 10pt;
+    }
+
+    .voucher-slip span {
+      font-size: 7pt;
+      margin-top: 0.25rem;
+    }
+  }
+
+  @media print {
+    @page {
+      size: A4 portrait;
+      margin: 8mm;
+    }
+
+    body * {
+      visibility: hidden;
+    }
+
+    #print-area,
+    #print-area * {
+      visibility: visible;
+    }
+
+    #print-area {
+      position: static;
+      inset: auto;
+      padding: 0;
+      gap: 0;
+    }
+
+    .voucher-page {
+      grid-template-columns: repeat(5, 1fr);
+      gap: 1.2mm;
+      break-after: page;
+      page-break-after: always;
+    }
+
+    .voucher-page:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
+
+    .no-print {
+      display: none !important;
+    }
+  }
+</style>
+{% if paper == 'letter' %}
+<style>
+  @media print {
+    @page {
+      size: letter portrait;
+      margin: 8mm;
+    }
+  }
+</style>
+{% endif %}
+{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<div class="no-print max-w-6xl mx-auto px-5 py-6 flex flex-wrap justify-between items-center gap-4">
+  <div>
+    <p class="text-xs uppercase tracking-[.2em] text-sage font-semibold">Print sheet</p>
+    <h1 class="font-display text-3xl font-bold mt-1">{{ day_label }} vouchers</h1>
+    <p class="text-sm text-slate-600 mt-1">
+      {{ count }} slip(s) · 100 slips per page · cut along the dashed lines
+    </p>
+  </div>
+  <div class="flex flex-wrap gap-3">
+    <a href="{% url 'admin_vouchers' day %}" class="rounded-full border border-navy/20 px-5 py-3 text-sm">Back</a>
+    <a href="{% url 'voucher_sheet' day %}{% if paper == 'letter' %}?paper=a4{% else %}?paper=letter{% endif %}" class="rounded-full border border-navy/20 px-5 py-3 text-sm">
+      Use {% if paper == 'letter' %}A4{% else %}Letter{% endif %}
+    </a>
+    <button type="button" onclick="window.print()" class="rounded-full bg-navy text-cream px-6 py-3 text-sm font-semibold">
+      Print vouchers
+    </button>
+  </div>
+</div>
+
+<div id="print-area" class="max-w-5xl mx-auto px-5 pb-10">
+  {% for page in pages %}
+    <section class="voucher-page">
+      {% for voucher in page %}
+        <div class="voucher-slip">
+          <strong>{{ voucher.code }}</strong>
+          <span>JESUS TOUCH · DAY {{ voucher.day }}</span>
+        </div>
+      {% empty %}
+        <p class="text-sm text-slate-500 col-span-5 py-8 text-center">
+          No vouchers generated yet. Generate 100 codes from the voucher manager first.
+        </p>
+      {% endfor %}
+    </section>
+  {% endfor %}
+</div>
+{% endblock %}

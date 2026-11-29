@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ day_label }} Vouchers | Admin{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<section class="max-w-5xl mx-auto px-5 py-10">
+  <a href="{% url 'admin_days' %}" class="text-sm text-sage hover:text-terra">← Back to day controls</a>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="success-box mt-5">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <div class="flex flex-wrap justify-between items-end gap-4 mt-6">
+    <div>
+      <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">Attendance vouchers</p>
+      <h1 class="font-display text-4xl font-bold mt-2">{{ day_label }}</h1>
+      <p class="text-sm text-slate-600 mt-1">{{ total }} code(s) generated · {{ used }} redeemed</p>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <a href="{% url 'voucher_sheet' day %}" class="rounded-full bg-forest text-cream px-5 py-3 text-sm font-semibold">
+        Printable sheet ↗
+      </a>
+      <a href="{% url 'voucher_sheet' day %}?paper=letter" class="rounded-full border border-navy/20 px-5 py-3 text-sm">
+        Letter size ↗
+      </a>
+      <form method="post" action="{% url 'voucher_clear' day %}" onsubmit="return confirm('Clear all Day {{ day }} vouchers and check-ins? This cannot be undone.');">
+        {% csrf_token %}
+        <button type="submit" class="rounded-full border border-red-500 text-red-600 hover:bg-red-50 px-5 py-3 text-sm font-semibold">
+          Clear vouchers
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="grid sm:grid-cols-3 gap-3 mt-7">
+    <div class="stat-card"><span>Generated</span><strong>{{ total }}</strong></div>
+    <div class="stat-card"><span>Redeemed</span><strong>{{ used }}</strong></div>
+    <div class="stat-card"><span>Available</span><strong>{{ available }}</strong></div>
+  </div>
+
+  <form method="post" action="{% url 'voucher_generate' day %}" class="mt-7 bg-paper border border-navy/10 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+    {% csrf_token %}
+    <div>
+      <h2 class="font-display text-xl font-bold">Generate attendance voucher</h2>
+      <p class="text-xs text-slate-500 mt-1">
+        Adds 100 new unique 6-digit single-use codes for Day {{ day }}. Existing codes are
+        kept; use <strong>Clear vouchers</strong> above to reset the day.
+      </p>
+    </div>
+    <button type="submit" class="rounded-full bg-navy text-cream px-6 py-3 text-sm font-semibold hover:bg-terra transition">
+      Generate 100 codes
+    </button>
+  </form>
+
+  <div class="mt-7 bg-paper border border-navy/10 rounded-2xl overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm text-left">
+        <thead>
+          <tr>
+            <th>Code</th>
+            <th>Day</th>
+            <th>Status</th>
+            <th>Redeemed by</th>
+            <th>Redeemed at</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for voucher in vouchers %}
+            <tr>
+              <td class="font-mono font-semibold tracking-wider">{{ voucher.code }}</td>
+              <td>Day {{ voucher.day }}</td>
+              <td>
+                <span class="status-pill {% if voucher.is_used %}partial{% else %}paid{% endif %}">
+                  {% if voucher.is_used %}Used{% else %}Available{% endif %}
+                </span>
+              </td>
+              <td>{{ voucher.used_by|default:"—" }}</td>
+              <td>{{ voucher.used_at|default:"—" }}</td>
+            </tr>
+          {% empty %}
+            <tr>
+              <td colspan="5" class="py-6 text-slate-500">
+                No vouchers yet. Use the button above to generate 100 codes.
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+{% endblock %}

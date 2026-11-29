@@ -1,0 +1,33 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+db.sqlite3
+db.sqlite3-journal
+
+# Environment and secrets
+.env
+.env.local
+*.env.local
+.vercel/
+
+# Logs
+*.log
+
+# Generated static files and uploads
+staticfiles/
+media/*
+!media/.gitkeep
+
+# Editor / OS
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

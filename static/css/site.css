@@ -1,0 +1,593 @@
+/* ---------------------------------------------------------------------------
+   Blessed to Be a Blessing — conference attendance system
+   Small custom layer on top of Tailwind. These styles also provide a usable
+   fallback when the Tailwind CDN is unavailable (for example, offline).
+   --------------------------------------------------------------------------- */
+
+:root {
+  --navy: #071f34;
+  --forest: #413f2f;
+  --terra: #956845;
+  --sage: #8a785f;
+  --cream: #f2e9dc;
+  --paper: #f8f2ea;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  font-family: "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+a {
+  color: inherit;
+}
+
+/* Tailwind's utility is redefined here so receipt toggling works offline. */
+.hidden {
+  display: none !important;
+}
+
+/* Minimal fallbacks so images stay visible if the Tailwind CDN is blocked. */
+.block {
+  display: block !important;
+}
+
+.w-full {
+  width: 100% !important;
+}
+
+.h-auto {
+  height: auto !important;
+}
+
+.flex {
+  display: flex !important;
+}
+
+.items-center {
+  align-items: center !important;
+}
+
+.gap-3 {
+  gap: 0.75rem !important;
+}
+
+.gap-4 {
+  gap: 1rem !important;
+}
+
+.flex-wrap {
+  flex-wrap: wrap !important;
+}
+
+.flex-col {
+  flex-direction: column !important;
+}
+
+.items-start {
+  align-items: flex-start !important;
+}
+
+.items-end {
+  align-items: flex-end !important;
+}
+
+.justify-between {
+  justify-content: space-between !important;
+}
+
+.shrink-0 {
+  flex-shrink: 0 !important;
+}
+
+.min-w-0 {
+  min-width: 0 !important;
+}
+
+.overflow-x-auto {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+img,
+video,
+canvas {
+  max-width: 100%;
+}
+
+main,
+section {
+  min-width: 0;
+}
+
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-decoration: none;
+}
+
+.site-logo {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.brand-text {
+  white-space: nowrap;
+}
+
+/* Mobile navigation (hidden on wider screens). */
+.mobile-header {
+  display: none;
+}
+
+.mobile-nav {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.75rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(7, 31, 52, 0.25);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.menu-toggle:focus-visible {
+  outline: 2px solid var(--terra);
+  outline-offset: 2px;
+}
+
+.menu-toggle-icon {
+  display: grid;
+  gap: 4px;
+  width: 20px;
+}
+
+.menu-toggle-icon span {
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--navy);
+  transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.menu-toggle[aria-expanded="true"] .menu-toggle-icon span:first-child {
+  transform: translateY(6px) rotate(45deg);
+}
+
+.menu-toggle[aria-expanded="true"] .menu-toggle-icon span:nth-child(2) {
+  opacity: 0;
+}
+
+.menu-toggle[aria-expanded="true"] .menu-toggle-icon span:last-child {
+  transform: translateY(-6px) rotate(-45deg);
+}
+
+.mobile-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.5rem 1rem 1rem;
+  border-top: 1px solid rgba(7, 31, 52, 0.1);
+  background: var(--cream);
+}
+
+.mobile-menu a,
+.mobile-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.75rem 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+}
+
+.mobile-menu a:hover,
+.mobile-menu a:focus-visible,
+.mobile-menu button:hover,
+.mobile-menu button:focus-visible {
+  background: rgba(7, 31, 52, 0.07);
+}
+
+.mobile-menu form {
+  margin: 0;
+}
+
+/* Voucher dialog: keep it usable on short screens. */
+#voucher-modal:not(.hidden) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+#voucher-dialog {
+  width: 100%;
+  max-width: 28rem;
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  margin: auto;
+}
+
+@media (min-width: 640px) {
+  #voucher-dialog {
+    margin-top: 6rem;
+  }
+}
+
+.dashboard-logo {
+  display: block;
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(149, 104, 69, 0.25);
+  flex: 0 0 auto;
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  padding: 0.8rem 1rem;
+  border: 1px solid rgba(7, 31, 52, 0.22);
+  border-radius: 0.85rem;
+  background-color: #fff;
+  color: var(--navy);
+  font: inherit;
+  font-size: 0.95rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.form-control:focus {
+  outline: none;
+  border-color: var(--forest);
+  box-shadow: 0 0 0 3px rgba(65, 63, 47, 0.15);
+}
+
+.form-control::placeholder {
+  color: #8d8d8d;
+}
+
+select.form-control {
+  appearance: auto;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--navy);
+}
+
+.helptext,
+.form-control + .helptext {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  color: #5c6773;
+}
+
+.errorlist {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  color: #9b3218;
+  font-size: 0.82rem;
+}
+
+.errorlist li {
+  list-style: disc;
+}
+
+.error-box {
+  padding: 0.85rem 1rem;
+  border-left: 4px solid var(--terra);
+  border-radius: 0.55rem;
+  background: #fff1ec;
+  color: #7d2f17;
+  font-size: 0.88rem;
+}
+
+.success-box {
+  padding: 0.85rem 1rem;
+  border-left: 4px solid var(--forest);
+  border-radius: 0.55rem;
+  background: #dde7d8;
+  color: #2f4d38;
+  font-size: 0.88rem;
+}
+
+.poster-frame {
+  background: var(--paper);
+  border: 1px solid rgba(7, 31, 52, 0.12);
+  padding: 0.5rem;
+}
+
+.poster-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 1.3rem;
+}
+
+.conference-hero-image {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.day-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.day-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 35px rgba(7, 31, 52, 0.18);
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.25rem;
+  border: 1px solid rgba(7, 31, 52, 0.1);
+  border-radius: 1rem;
+  background: var(--paper);
+}
+
+.stat-card span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sage);
+}
+
+.stat-card strong {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 2rem;
+  line-height: 1.1;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-pill.paid {
+  background: #dde7d8;
+  color: #2f4d38;
+}
+
+.status-pill.partial {
+  background: #f0dfcc;
+  color: #8a5a33;
+}
+
+table {
+  border-collapse: collapse;
+}
+
+th {
+  padding: 0.85rem 1rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sage);
+  white-space: nowrap;
+}
+
+td {
+  padding: 0.85rem 1rem;
+  border-top: 1px solid rgba(7, 31, 52, 0.08);
+  vertical-align: middle;
+}
+
+tbody tr:hover {
+  background: rgba(244, 235, 221, 0.55);
+}
+
+.badge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 1.25rem;
+}
+
+.badge-card {
+  padding: 1rem;
+  border: 1px solid rgba(7, 31, 52, 0.12);
+  border-radius: 1.25rem;
+  background: var(--paper);
+}
+
+.badge-card img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 0.75rem;
+}
+
+.print-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10mm;
+  padding: 10mm;
+}
+
+.print-grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 10mm;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #print-area,
+  #print-area * {
+    visibility: visible;
+  }
+
+  #print-area {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+    gap: 8mm;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Tablet and phone navigation: show the compact bar, hide the desktop bar. */
+@media screen and (max-width: 900px) {
+  .mobile-header {
+    display: block;
+    position: relative;
+    z-index: 40;
+    border-bottom: 1px solid rgba(7, 31, 52, 0.1);
+    background: rgba(242, 233, 220, 0.98);
+  }
+
+  .desktop-header {
+    display: none !important;
+  }
+
+  .site-logo {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+@media screen and (max-width: 640px) {
+  body {
+    font-size: 15px;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  .brand-text {
+    font-size: 0.72rem;
+    letter-spacing: 0.08em;
+  }
+
+  .menu-toggle-text {
+    display: none;
+  }
+
+  .menu-toggle {
+    padding: 0.5rem 0.65rem;
+  }
+
+  main > section {
+    padding-left: 1rem !important;
+    padding-right: 1rem !important;
+  }
+
+  h1.font-display {
+    font-size: 2.15rem !important;
+    line-height: 1.15 !important;
+  }
+
+  h2.font-display {
+    font-size: 1.75rem !important;
+  }
+
+  .poster-frame {
+    padding: 0.25rem;
+  }
+
+  .stat-card strong {
+    font-size: 1.7rem;
+  }
+
+  .dashboard-logo {
+    width: 48px;
+    height: 48px;
+  }
+
+  .badge-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+
+  th,
+  td {
+    padding: 0.65rem 0.75rem;
+    font-size: 0.82rem;
+  }
+
+  .print-grid {
+    grid-template-columns: 1fr;
+    padding: 1rem;
+  }
+
+  #voucher-dialog {
+    padding: 1.5rem;
+    border-radius: 1.25rem;
+  }
+}

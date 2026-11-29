@@ -1,0 +1,268 @@
+"""Helpers for reading applicant spreadsheets and rendering event ID badges."""
+
+import csv
+import io
+import os
+
+from django.contrib.staticfiles import finders
+from openpyxl import load_workbook
+from PIL import Image, ImageDraw, ImageFont
+
+NAME_HEADER_HINTS = (
+    "full name",
+    "fullname",
+    "name of applicant",
+    "applicant name",
+    "attendee name",
+    "participant name",
+    "name",
+    "applicant",
+    "attendee",
+    "participant",
+)
+
+EMAIL_HEADER_HINTS = (
+    "gmail/email",
+    "gmail address",
+    "google email",
+    "email address",
+    "e-mail address",
+    "email",
+    "e-mail",
+    "gmail",
+    "mail",
+)
+
+ZONE_HEADER_HINTS = (
+    "zone / congregation",
+    "zone/congregation",
+    "congregation",
+    "zone",
+)
+
+# ID template copied from the uploaded image as `static/images/id.jpg`.
+# The Name placeholder is the large blank band at roughly x=288..1344,
+# y=656..864 in the 1536 × 1024 JPEG. Only the first name is drawn there;
+# no badge number or extra text is added.
+BADGE_IMAGE_NAME = "images/id.jpg"
+# Blank name band in the 1536 × 1024 source image. Text is top-aligned inside
+# this box. The band is tall enough for the fixed 140px name font.
+NAME_BOX = (200, 656, 1340, 864)
+
+SOURCE_WIDTH = 1536
+SOURCE_HEIGHT = 1024
+OUTPUT_WIDTH = 1200
+OUTPUT_HEIGHT = 800  # Keep the 3:2 aspect ratio of the new ID image.
+NAME_COLOR = "#071F34"
+NAME_FONT_SIZE = 140
+
+
+def _find_column(header_row, hints):
+    """Return the index of the first column matching one of the hints."""
+    if not header_row:
+        return None
+    normalized = [str(value or "").strip().lower() for value in header_row]
+    for hint in hints:
+        for index, value in enumerate(normalized):
+            if hint == value or hint in value:
+                return index
+    return None
+
+
+def _find_name_column(header_row):
+    """Return the index of the best full-name column, or None."""
+    return _find_column(header_row, NAME_HEADER_HINTS)
+
+
+def _find_email_column(header_row):
+    """Return the index of the Gmail/email column, or None."""
+    return _find_column(header_row, EMAIL_HEADER_HINTS)
+
+
+def _find_zone_column(header_row):
+    """Return the index of the Zone / Congregation column, or None."""
+    return _find_column(header_row, ZONE_HEADER_HINTS)
+
+
+def _cell(row, index):
+    if index is None or index >= len(row):
+        return None
+    return row[index]
+
+
+TITLE_PREFIXES = {
+    "bro",
+    "dr",
+    "fr",
+    "hon",
+    "mr",
+    "mrs",
+    "ms",
+    "pastor",
+    "ps",
+    "rev",
+    "sis",
+}
+
+
+def extract_first_name(value):
+    """Pull the first name, keeping a title such as "Ps." with the name."""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    # Support "Last, First" as well as "First Last".
+    if "," in text:
+        text = text.split(",", 1)[1].strip()
+    parts = text.split()
+    if not parts:
+        return ""
+
+    first = parts[0]
+    title = first.rstrip(".").lower()
+    if len(parts) > 1 and (first.endswith(".") or title in TITLE_PREFIXES):
+        return f"{first} {parts[1]}"
+    return first
+
+
+def format_badge_name(value):
+    """Display the badge name in Aa format without losing title spacing."""
+    return " ".join(str(value or "").split()).title()
+
+
+def _read_rows(upload):
+    """Return all rows from an uploaded .xlsx/.xlsm/.csv applicant file."""
+    upload.seek(0)
+    filename = (upload.name or "").lower()
+    if filename.endswith(".csv"):
+        text = upload.read().decode("utf-8-sig", errors="replace")
+        return list(csv.reader(io.StringIO(text)))
+
+    workbook = load_workbook(upload, read_only=True, data_only=True)
+    try:
+        sheet = workbook.active
+        return [list(row) for row in sheet.iter_rows(values_only=True)]
+    finally:
+        workbook.close()
+
+
+def read_attendees(upload):
+    """Read name and email details from an uploaded applicant file.
+
+    Returns a list of dicts with ``full_name``, ``first_name``, ``email`` and
+    ``zone_congregation``. Both ``First Last`` and ``Last, First`` full-name
+    formats are supported.
+    """
+    rows = _read_rows(upload)
+    if not rows:
+        return []
+
+    header = rows[0]
+    name_column = _find_name_column(header)
+    email_column = _find_email_column(header)
+    zone_column = _find_zone_column(header)
+    has_header = (
+        name_column is not None
+        or email_column is not None
+        or zone_column is not None
+    )
+    data_rows = rows[1:] if has_header else rows
+    if name_column is None:
+        name_column = 0
+
+    attendees = []
+    for row in data_rows:
+        full_name = str(_cell(row, name_column) or "").strip()
+        first_name = extract_first_name(full_name)
+        if not first_name:
+            continue
+        email = str(_cell(row, email_column) or "").strip() if email_column is not None else ""
+        zone_congregation = (
+            str(_cell(row, zone_column) or "").strip() if zone_column is not None else ""
+        )
+        attendees.append(
+            {
+                "full_name": full_name,
+                "first_name": first_name,
+                "email": email,
+                "zone_congregation": zone_congregation,
+            }
+        )
+    return attendees
+
+
+def read_first_names(upload):
+    """Backward-compatible helper returning only the extracted first names."""
+    return [attendee["first_name"] for attendee in read_attendees(upload)]
+
+
+def _font(size, bold=True):
+    # Prefer the bundled open-source font so badges render identically on
+    # Windows, Linux, and Vercel. Windows fonts remain as local fallbacks.
+    bundled_name = "fonts/DejaVuSans-Bold.ttf" if bold else "fonts/DejaVuSans.ttf"
+    bundled_path = finders.find(bundled_name)
+    if bundled_path:
+        return ImageFont.truetype(bundled_path, size)
+
+    candidates = (
+        [
+            r"C:\Windows\Fonts\seguisb.ttf",
+            r"C:\Windows\Fonts\arialbd.ttf",
+            r"C:\Windows\Fonts\georgiab.ttf",
+        ]
+        if bold
+        else [
+            r"C:\Windows\Fonts\segoeui.ttf",
+            r"C:\Windows\Fonts\arial.ttf",
+            r"C:\Windows\Fonts\georgia.ttf",
+        ]
+    )
+    for path in candidates:
+        if os.path.exists(path):
+            return ImageFont.truetype(path, size)
+    return ImageFont.load_default()
+
+
+def _fit_font(draw, text, max_width, max_height):
+    """Return the 140px bold font, shrinking only if the name cannot fit."""
+    for size in range(NAME_FONT_SIZE, 11, -2):
+        font = _font(size, bold=True)
+        box = draw.textbbox((0, 0), text, font=font)
+        if box[2] - box[0] <= max_width and box[3] - box[1] <= max_height:
+            return font
+    return _font(12, bold=True)
+
+
+def render_badge(event_id):
+    """Return PNG bytes for one event ID badge using the conference artwork."""
+    theme_path = finders.find(BADGE_IMAGE_NAME)
+    if not theme_path:
+        raise FileNotFoundError(f"Missing static/{BADGE_IMAGE_NAME}")
+
+    image = Image.open(theme_path).convert("RGB")
+    image = image.resize((OUTPUT_WIDTH, OUTPUT_HEIGHT), Image.Resampling.LANCZOS)
+    draw = ImageDraw.Draw(image)
+
+    scale_x = OUTPUT_WIDTH / SOURCE_WIDTH
+    scale_y = OUTPUT_HEIGHT / SOURCE_HEIGHT
+    left, top, right, bottom = NAME_BOX
+    box = (
+        left * scale_x,
+        top * scale_y,
+        right * scale_x,
+        bottom * scale_y,
+    )
+
+    # Aa format: capitalize the first name only. No full name, no badge number.
+    name = format_badge_name(event_id.first_name)
+    font = _fit_font(draw, name, box[2] - box[0] - 20, box[3] - box[1] - 8)
+    text_box = draw.textbbox((0, 0), name, font=font)
+    text_width = text_box[2] - text_box[0]
+    x = (box[0] + box[2] - text_width) / 2 - text_box[0]
+    # Top-align with a small inset so the name stays high even when the box is
+    # tall or the font size is increased.
+    y = box[1] + 4 - text_box[1]
+    draw.text((x, y), name, font=font, fill=NAME_COLOR)
+
+    output = io.BytesIO()
+    image.save(output, format="PNG", optimize=True)
+    return output.getvalue()

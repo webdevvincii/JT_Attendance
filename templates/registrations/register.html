@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ day_label }} Registration | JesusTouch_YA_2026{% endblock %}
+{% block content %}
+<section class="max-w-2xl mx-auto px-5 py-10 md:py-14">
+  <a href="{% url 'home' %}" class="text-sm text-sage hover:text-terra">← Back to conference page</a>
+  <div class="mt-6 bg-paper border border-navy/10 rounded-3xl p-6 md:p-9 shadow-sm">
+    <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">{{ day_date }}</p>
+    <h1 class="font-display text-4xl font-bold mt-2">{{ day_label }} Registration</h1>
+    <p class="text-slate-600 mt-2 text-sm">Blessed to Be a Blessing · Young Adults & Young Professionals Gathering</p>
+    <form method="post" enctype="multipart/form-data" class="mt-8 space-y-5">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="error-box">{{ form.non_field_errors }}</div>{% endif %}
+      <div><label for="{{ form.full_name.id_for_label }}" class="field-label">Full Name</label>{{ form.full_name }}{{ form.full_name.errors }}</div>
+      <div><label for="{{ form.zone_congregation.id_for_label }}" class="field-label">Zone / Congregation</label>{{ form.zone_congregation }}{{ form.zone_congregation.errors }}</div>
+      <div><label for="{{ form.payment_status.id_for_label }}" class="field-label">Payment Status</label>{{ form.payment_status }}{{ form.payment_status.errors }}</div>
+      <div><label for="{{ form.payment_method.id_for_label }}" class="field-label">Payment Method</label>{{ form.payment_method }}{{ form.payment_method.errors }}</div>
+      <div data-receipt-wrap class="rounded-2xl bg-cream border border-terra/30 p-4">
+        <label for="{{ form.receipt.id_for_label }}" class="field-label">Upload GCash Receipt</label>
+        <p class="text-xs text-slate-600 mb-3">Required only if you selected Fully Paid and GCash. Accepted files: JPG, PNG, PDF · Max 5 MB.</p>
+        {{ form.receipt }}{{ form.receipt.errors }}
+      </div>
+      <button class="w-full rounded-full bg-navy text-cream py-4 font-semibold hover:bg-forest transition" type="submit">Submit {{ day_label }} Registration</button>
+      <p class="text-xs text-slate-500 text-center">Your information will be accessible to authorized conference administrators for attendance and payment monitoring.</p>
+    </form>
+  </div>
+</section>
+{% endblock %}

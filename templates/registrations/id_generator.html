@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Event ID Generator{% endblock %}
+{% block content %}
+<section class="max-w-3xl mx-auto px-5 py-10">
+  <a href="{% url 'admin_dashboard' %}" class="text-sm text-sage hover:text-terra">← Back to dashboard</a>
+
+  {% if messages %}
+    {% for message in messages %}
+      <div class="success-box mt-5">{{ message }}</div>
+    {% endfor %}
+  {% endif %}
+
+  <div class="mt-6 bg-paper border border-navy/10 rounded-3xl p-6 md:p-9 shadow-sm">
+    <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">Attendee badges</p>
+    <h1 class="font-display text-4xl font-bold mt-2">Generate Event IDs</h1>
+    <p class="text-slate-600 mt-3 text-sm">
+      Upload the applicant spreadsheet with <strong>Full Name</strong> and
+      <strong>Gmail/Email</strong> columns. The <strong>first name</strong> from each full name is
+      used on the badge and as the username for new accounts. Existing accounts are matched by
+      email and updated with the password <strong>YA2026</strong>. Accepted files: XLSX, XLSM, or
+      CSV (max 5 MB).
+    </p>
+
+    <a href="{% url 'id_add' %}" class="inline-block mt-5 rounded-full border border-forest px-6 py-3 text-sm font-semibold text-forest hover:bg-forest hover:text-cream transition">
+      + Add a single ID manually
+    </a>
+
+    <form method="post" enctype="multipart/form-data" class="mt-8 space-y-5">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="error-box">{{ form.non_field_errors }}</div>{% endif %}
+      <div>
+        <label for="{{ form.spreadsheet.id_for_label }}" class="field-label">{{ form.spreadsheet.label }}</label>
+        {{ form.spreadsheet }}
+        <p class="helptext">{{ form.spreadsheet.help_text }}</p>
+        {{ form.spreadsheet.errors }}
+      </div>
+      <p class="text-xs text-terra font-semibold">
+        Generating replaces any previously created event IDs. Duplicate first names get a numeric
+        suffix (juan, juan2, juan3) only when needed.
+      </p>
+      <button type="submit" class="w-full rounded-full bg-navy text-cream py-4 font-semibold hover:bg-forest transition">
+        Generate IDs &amp; Continue
+      </button>
+    </form>
+
+    {% if count %}
+      <div class="mt-6 border-t border-navy/10 pt-5">
+        <p class="text-sm text-slate-600">{{ count }} event ID(s) already generated.</p>
+        <a href="{% url 'id_preview' %}" class="inline-block mt-3 rounded-full bg-forest text-cream px-6 py-3 text-sm font-semibold">
+          View, print, or download IDs →
+        </a>
+        <form method="post" action="{% url 'id_clear' %}" class="mt-3">
+          {% csrf_token %}
+          <button type="submit" class="rounded-full border border-terra px-5 py-2 text-sm font-semibold text-terra hover:bg-terra hover:text-cream transition">
+            Clear generated IDs
+          </button>
+        </form>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
