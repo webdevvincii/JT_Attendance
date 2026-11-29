@@ -1,7 +1,8 @@
 # Vercel deployment
 
 Website name: **JesusTouch_YA_2026**
-Vercel project name (must be lowercase): `jesustouch_ya_2026`
+Live URL: https://jesustouch-ya2026.vercel.app
+Vercel project name (must be lowercase): `jesustouch-ya2026`
 
 ## 1. Push to GitHub
 
@@ -17,7 +18,7 @@ are ignored.
 ## 2. Import into Vercel
 
 1. In Vercel, **Add New → Project** and import `JT_Attendance`.
-2. Set the project name to `jesustouch_ya_2026`.
+2. Set the project name to `jesustouch-ya2026`.
 3. Framework: Django (auto-detected from `manage.py`).
 4. Do **not** override the build command. `pyproject.toml` runs `python build.py`.
 5. Vercel automatically runs `collectstatic` because `STATIC_ROOT` is configured.
