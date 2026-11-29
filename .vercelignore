@@ -1,0 +1,26 @@
+.env
+.env.*
+.venv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+
+.git
+.gitignore
+.vscode
+.vercel
+
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/*
+!media/.gitkeep
+
+logo 1.png
+logo 2.jpg
+logo.png
+ya id.jpg
+ya image.jpg
+sample_badge*.png
