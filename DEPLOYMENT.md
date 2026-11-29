@@ -5,12 +5,18 @@ Vercel project name (must be lowercase): `jesustouch_ya_2026`
 
 ## 1. Push to GitHub
 
-Initialize and push this folder to a GitHub repository. `.env`, `.venv`,
-`db.sqlite3`, `staticfiles/`, and uploaded media are ignored.
+The repository is connected to:
+
+```text
+https://github.com/webdevvincii/JT_Attendance.git
+```
+
+`.env`, `.env.local`, `.venv`, `db.sqlite3`, `staticfiles/`, and uploaded media
+are ignored.
 
 ## 2. Import into Vercel
 
-1. In Vercel, **Add New → Project** and import the GitHub repo.
+1. In Vercel, **Add New → Project** and import `JT_Attendance`.
 2. Set the project name to `jesustouch_ya_2026`.
 3. Framework: Django (auto-detected from `manage.py`).
 4. Do **not** override the build command. `pyproject.toml` runs `python build.py`.
@@ -24,19 +30,28 @@ Add these in the Vercel project settings:
 | --- | --- |
 | `DJANGO_SECRET_KEY` | A long random secret |
 | `DEBUG` | `False` |
-| `DATABASE_URL` | Neon/Postgres connection string (added by the Vercel integration) |
+| `DATABASE_URL` | Supabase/Postgres connection string |
 | `SITE_URL` | Final HTTPS URL, if you have a custom domain |
 | `STAFF_USERNAME` | Staff username, e.g. `admin` |
 | `STAFF_PASSWORD` | Staff password (choose a strong one) |
 | `USE_S3_STORAGE` | `True` |
-| `AWS_ACCESS_KEY_ID` | Object storage access key |
-| `AWS_SECRET_ACCESS_KEY` | Object storage secret key |
-| `AWS_STORAGE_BUCKET_NAME` | Bucket name |
-| `AWS_S3_REGION_NAME` | `auto` for Cloudflare R2, or the AWS region |
-| `AWS_S3_ENDPOINT_URL` | S3-compatible endpoint, e.g. R2 endpoint; blank for AWS S3 |
-| `AWS_S3_CUSTOM_DOMAIN` | Public custom domain for the bucket; required for R2 public URLs |
-| `AWS_DEFAULT_ACL` | Blank for R2/modern S3 |
+| `AWS_ACCESS_KEY_ID` | Supabase Storage S3 access key |
+| `AWS_SECRET_ACCESS_KEY` | Supabase Storage S3 secret key |
+| `AWS_STORAGE_BUCKET_NAME` | Supabase Storage bucket name |
+| `AWS_S3_REGION_NAME` | Region from Supabase **Storage → S3 Configuration** |
+| `AWS_S3_ENDPOINT_URL` | `https://PROJECT_REF.storage.supabase.co/storage/v1/s3` |
+| `AWS_S3_CUSTOM_DOMAIN` | `PROJECT_REF.supabase.co/storage/v1/object/public/BUCKET` |
+| `AWS_DEFAULT_ACL` | Leave blank |
 | `AWS_QUERYSTRING_AUTH` | `False` |
+
+`DATABASE_URL` format:
+
+```text
+postgresql://USER:PASSWORD@HOST:5432/postgres?sslmode=require
+```
+
+URL-encode special characters in the password: `@` → `%40`, `$` → `%24`,
+`&` → `%26`, `#` → `%23`, `/` → `%2F`.
 
 `build.py` migrates the database, loads `fixtures/initial_production.json` once
 when no attendee accounts exist, and creates/updates the staff login from

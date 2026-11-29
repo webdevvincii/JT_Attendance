@@ -165,10 +165,21 @@ if USE_S3_STORAGE:
     AWS_S3_REGION_NAME = os.getenv("AWS_S3_REGION_NAME", "auto")
     AWS_S3_ENDPOINT_URL = os.getenv("AWS_S3_ENDPOINT_URL") or None
     AWS_S3_CUSTOM_DOMAIN = os.getenv("AWS_S3_CUSTOM_DOMAIN") or None
+    if AWS_S3_CUSTOM_DOMAIN and "://" in AWS_S3_CUSTOM_DOMAIN:
+        parsed_domain = urlparse(AWS_S3_CUSTOM_DOMAIN)
+        AWS_S3_CUSTOM_DOMAIN = f"{parsed_domain.netloc}{parsed_domain.path}".rstrip("/")
     AWS_QUERYSTRING_AUTH = (
         os.getenv("AWS_QUERYSTRING_AUTH", "False").lower() == "true"
     )
     AWS_DEFAULT_ACL = os.getenv("AWS_DEFAULT_ACL") or None
+    AWS_S3_SIGNATURE_VERSION = os.getenv("AWS_S3_SIGNATURE_VERSION", "s3v4")
+    AWS_S3_URL_PROTOCOL = os.getenv("AWS_S3_URL_PROTOCOL", "https:")
+    # Supabase Storage requires path-style addressing with its S3 endpoint.
+    AWS_S3_ADDRESSING_STYLE = os.getenv("AWS_S3_ADDRESSING_STYLE") or (
+        "path"
+        if AWS_S3_ENDPOINT_URL and "supabase.co" in AWS_S3_ENDPOINT_URL
+        else None
+    )
     AWS_S3_OBJECT_PARAMETERS = {"CacheControl": "max-age=86400"}
     STORAGES["default"] = {"BACKEND": "storages.backends.s3.S3Storage"}
     if IS_VERCEL and not AWS_STORAGE_BUCKET_NAME:
