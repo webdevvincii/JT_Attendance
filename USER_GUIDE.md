@@ -49,6 +49,8 @@ Non-staff accounts are rejected on this login page.
 | Print badges | <https://jesustouch-ya2026.vercel.app/staff/ids/print/> |
 | Download badge ZIP | <https://jesustouch-ya2026.vercel.app/staff/ids/download/> |
 | Clear badges | <https://jesustouch-ya2026.vercel.app/staff/ids/clear/> |
+| Completion certificates | <https://jesustouch-ya2026.vercel.app/staff/certificates/> |
+| Print completion certificates | <https://jesustouch-ya2026.vercel.app/staff/certificates/print/> |
 | Staff logout | <https://jesustouch-ya2026.vercel.app/staff/logout/> |
 
 ### Staff workflow
@@ -63,6 +65,7 @@ Non-staff accounts are rejected on this login page.
 5. Give one unused voucher slip to each attendee for that day.
 6. Use the attendee lists and CSV exports if you need to verify records.
 7. Use the ID badge generator for printing. Badges use the fixed `static/images/id.jpg` design; only the name is editable, and prefixes like `Ps.` remain with the first name.
+8. Open **Completion certificates** to download or print certificates for attendees who completed both Day 1 and Day 2. Only staff can see this page. PNG and A4 landscape PDF downloads are available, and the print view puts one certificate on each landscape page.
 
 > The Generate and Clear actions are POST-only buttons on the voucher page. Open the voucher page first, then use the buttons there.
 
@@ -145,4 +148,5 @@ Day 1 vouchers:    https://jesustouch-ya2026.vercel.app/staff/days/1/vouchers/
 Day 2 vouchers:    https://jesustouch-ya2026.vercel.app/staff/days/2/vouchers/
 Day controls:      https://jesustouch-ya2026.vercel.app/staff/days/
 ID badges:         https://jesustouch-ya2026.vercel.app/staff/ids/
+Certificates:      https://jesustouch-ya2026.vercel.app/staff/certificates/
 ```

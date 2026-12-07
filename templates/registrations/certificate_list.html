@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Completion Certificates{% endblock %}
+{% block content %}
+<section class="max-w-6xl mx-auto px-5 py-10">
+  <div class="flex flex-wrap justify-between items-end gap-4">
+    <div>
+      <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold">Attendee certificates</p>
+      <h1 class="font-display text-4xl font-bold mt-2">Completion Certificates</h1>
+      <p class="text-sm text-slate-600 mt-1">
+        {{ count }} attendee(s) completed both Day 1 and Day 2.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <a href="{% url 'certificate_print' %}" target="_blank" rel="noopener" class="rounded-full bg-navy text-cream px-5 py-3 text-sm font-semibold">Print all certificates ↗</a>
+      <a href="{% url 'admin_dashboard' %}" class="rounded-full border border-navy/20 px-5 py-3 text-sm font-semibold">Back to dashboard</a>
+    </div>
+  </div>
+
+  <div class="overflow-x-auto bg-paper border border-navy/10 rounded-2xl mt-7">
+    <table class="w-full text-sm text-left min-w-[780px]">
+      <thead>
+        <tr>
+          <th>Full name</th>
+          <th>Zone / Congregation</th>
+          <th>Attendance</th>
+          <th>Certificate</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for attendee in attendees %}
+        <tr class="border-t border-navy/5">
+          <td>
+            <strong>{{ attendee.full_name }}</strong>
+            <span class="block text-xs text-slate-500">{{ attendee.username }}</span>
+          </td>
+          <td>{{ attendee.zone }}</td>
+          <td>
+            <span class="inline-block rounded-full bg-forest/10 px-3 py-1 text-xs font-semibold text-forest">
+              Day 1 + Day 2 completed
+            </span>
+          </td>
+          <td>
+            <div class="flex flex-wrap gap-x-4 gap-y-2">
+              <a href="{% url 'certificate_png' attendee.user_id %}" target="_blank" rel="noopener" class="text-terra underline font-semibold">Preview</a>
+              <a href="{% url 'certificate_png' attendee.user_id %}?download=1" class="text-terra underline font-semibold">PNG ↓</a>
+              <a href="{% url 'certificate_pdf' attendee.user_id %}" class="text-terra underline font-semibold">PDF ↓</a>
+              <a href="{% url 'certificate_print' %}?user={{ attendee.user_id }}" target="_blank" rel="noopener" class="text-terra underline font-semibold">Print ↗</a>
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="4" class="py-10 text-center text-slate-500">
+            No attendee has completed both days yet. Certificates appear here automatically after both Day 1 and Day 2 attendance are recorded.
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <p class="mt-6 text-xs text-slate-500">
+    Only attendees with recorded attendance for both days are listed. Each certificate is generated
+    from the <strong>certificate.jpg</strong> template and prints on A4 landscape paper.
+  </p>
+</section>
+{% endblock %}

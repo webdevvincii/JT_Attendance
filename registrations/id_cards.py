@@ -56,6 +56,11 @@ OUTPUT_HEIGHT = 800  # Keep the 3:2 aspect ratio of the new ID image.
 NAME_COLOR = "#071F34"
 NAME_FONT_SIZE = 140
 
+# Decoded images and fonts are immutable, so they are reused across requests
+# and only copied before drawing.
+_FONT_CACHE = {}
+_TEMPLATE_CACHE = {}
+
 
 def _find_column(header_row, hints):
     """Return the index of the first column matching one of the hints."""
@@ -196,12 +201,21 @@ def read_first_names(upload):
 
 
 def _font(size, bold=True):
+    # Fonts are cached per size: rebuilding a Truetype object for every name
+    # and every shrink step is measurable on a badge page with hundreds of IDs.
+    key = (size, bold)
+    cached = _FONT_CACHE.get(key)
+    if cached is not None:
+        return cached
+
     # Prefer the bundled open-source font so badges render identically on
     # Windows, Linux, and Vercel. Windows fonts remain as local fallbacks.
     bundled_name = "fonts/DejaVuSans-Bold.ttf" if bold else "fonts/DejaVuSans.ttf"
     bundled_path = finders.find(bundled_name)
     if bundled_path:
-        return ImageFont.truetype(bundled_path, size)
+        font = ImageFont.truetype(bundled_path, size)
+        _FONT_CACHE[key] = font
+        return font
 
     candidates = (
         [
@@ -218,8 +232,12 @@ def _font(size, bold=True):
     )
     for path in candidates:
         if os.path.exists(path):
-            return ImageFont.truetype(path, size)
-    return ImageFont.load_default()
+            font = ImageFont.truetype(path, size)
+            _FONT_CACHE[key] = font
+            return font
+    font = ImageFont.load_default()
+    _FONT_CACHE[key] = font
+    return font
 
 
 def _fit_font(draw, text, max_width, max_height):
@@ -232,14 +250,48 @@ def _fit_font(draw, text, max_width, max_height):
     return _font(12, bold=True)
 
 
-def render_badge(event_id):
-    """Return PNG bytes for one event ID badge using the conference artwork."""
+def render_badge(event_id, optimize=False):
+    """Return PNG bytes for one event ID badge using the conference artwork.
+
+    ``optimize`` trades a little speed for a slightly smaller file; the bulk
+    ZIP download uses it, interactive pages do not.
+    """
+    image = _draw_badge(event_id)
+    output = io.BytesIO()
+    # compress_level 6 is ~4x faster than optimize=True for a very small size
+    # difference; badge pages render many images at once.
+    image.save(output, format="PNG", compress_level=6, optimize=optimize)
+    return output.getvalue()
+
+
+def render_badge_thumbnail(event_id, width=480):
+    """Return a small JPEG preview of one badge for the badge grid.
+
+    The full 1200x800 PNG is ~500 KB, so a page with hundreds of badges would
+    pull tens of megabytes. The grid only needs a few hundred pixels.
+    """
+    image = _draw_badge(event_id)
+    height = round(image.height * width / image.width)
+    image = image.resize((width, height), Image.Resampling.LANCZOS)
+    output = io.BytesIO()
+    image.save(output, format="JPEG", quality=85, optimize=True, progressive=True)
+    return output.getvalue()
+
+
+def badge_cache_key(event_id):
+    """Return a short value that changes when the name or template changes."""
+    path = finders.find(BADGE_IMAGE_NAME)
+    mtime = os.path.getmtime(path) if path else 0
+    return f"{event_id.pk}:{event_id.first_name}:{mtime}"
+
+
+def _draw_badge(event_id):
+    """Return a freshly drawn 1200x800 badge image."""
     theme_path = finders.find(BADGE_IMAGE_NAME)
     if not theme_path:
         raise FileNotFoundError(f"Missing static/{BADGE_IMAGE_NAME}")
 
-    image = Image.open(theme_path).convert("RGB")
-    image = image.resize((OUTPUT_WIDTH, OUTPUT_HEIGHT), Image.Resampling.LANCZOS)
+    image = _load_badge_template(theme_path)
     draw = ImageDraw.Draw(image)
 
     scale_x = OUTPUT_WIDTH / SOURCE_WIDTH
@@ -262,7 +314,20 @@ def render_badge(event_id):
     # tall or the font size is increased.
     y = box[1] + 4 - text_box[1]
     draw.text((x, y), name, font=font, fill=NAME_COLOR)
+    return image
 
-    output = io.BytesIO()
-    image.save(output, format="PNG", optimize=True)
-    return output.getvalue()
+
+def _load_badge_template(path):
+    """Return a private copy of the resized badge template.
+
+    Opening and resizing the 1536x1024 JPEG costs ~40 ms on every badge, which
+    adds up quickly on the preview and print pages.
+    """
+    mtime = os.path.getmtime(path)
+    cached = _TEMPLATE_CACHE.get(path)
+    if cached and cached[0] == mtime:
+        return cached[1].copy()
+    image = Image.open(path).convert("RGB")
+    image = image.resize((OUTPUT_WIDTH, OUTPUT_HEIGHT), Image.Resampling.LANCZOS)
+    _TEMPLATE_CACHE[path] = (mtime, image)
+    return image.copy()

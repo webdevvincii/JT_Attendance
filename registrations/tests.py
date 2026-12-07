@@ -13,6 +13,13 @@ from django.urls import reverse
 from openpyxl import Workbook
 from PIL import Image, ImageChops
 
+from .certificates import (
+    CERTIFICATE_IMAGE_NAME,
+    NAME_BOX as CERTIFICATE_NAME_BOX,
+    certificate_display_name,
+    render_certificate_pdf,
+    render_certificate_png,
+)
 from .id_cards import (
     BADGE_IMAGE_NAME,
     NAME_BOX,
@@ -464,6 +471,47 @@ class EventIDTests(TestCase):
         self.assertLessEqual(diff[2], name_area[2])
         self.assertLessEqual(diff[3], name_area[3])
 
+    def test_preview_uses_small_jpeg_thumbnails(self):
+        badge = EventID.objects.create(first_name="Juan", full_name="Juan Dela Cruz")
+
+        preview = self.client.get(reverse("id_preview"))
+        thumb_url = reverse("id_badge_thumb", args=[badge.pk])
+        self.assertContains(preview, thumb_url)
+        self.assertNotContains(
+            preview, f'src="{reverse("id_badge_png", args=[badge.pk])}?'
+        )
+
+        thumb = self.client.get(thumb_url)
+        self.assertEqual(thumb.status_code, 200)
+        self.assertEqual(thumb["Content-Type"], "image/jpeg")
+        image = Image.open(io.BytesIO(thumb.content))
+        self.assertEqual(image.size[0], 480)
+        self.assertLess(len(thumb.content), 150_000)
+
+        full = self.client.get(reverse("id_badge_png", args=[badge.pk]))
+        self.assertGreater(len(full.content), len(thumb.content))
+
+    def test_badge_png_revalidates_with_etag(self):
+        badge = EventID.objects.create(first_name="Juan", full_name="Juan Dela Cruz")
+        url = reverse("id_badge_png", args=[badge.pk])
+
+        first = self.client.get(url)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first["Cache-Control"], "private, no-cache")
+        etag = first["ETag"]
+        self.assertTrue(etag)
+
+        cached = self.client.get(url, HTTP_IF_NONE_MATCH=etag)
+        self.assertEqual(cached.status_code, 304)
+        self.assertEqual(cached.content, b"")
+        self.assertEqual(cached["ETag"], etag)
+
+        badge.first_name = "Maria"
+        badge.save(update_fields=["first_name"])
+        changed = self.client.get(url, HTTP_IF_NONE_MATCH=etag)
+        self.assertEqual(changed.status_code, 200)
+        self.assertNotEqual(changed["ETag"], etag)
+
 
 class AttendanceManagementTests(TestCase):
     def setUp(self):
@@ -681,7 +729,7 @@ class UserDashboardTests(TestCase):
     def test_dashboard_shows_conference_banner(self):
         self.client.force_login(self.user)
         page = self.client.get(reverse("user_dashboard"))
-        self.assertContains(page, "btb.png")
+        self.assertContains(page, "btb.jpg")
         self.assertContains(page, "Blessed to be a Blessing")
 
     def test_buttons_only_for_open_unmarked_days(self):
@@ -1053,3 +1101,240 @@ class AccountManagerTests(TestCase):
         )
         self.assertContains(response, "Cannot delete vince")
         self.assertTrue(get_user_model().objects.filter(pk=user.pk).exists())
+
+
+class CertificateTests(TestCase):
+    def setUp(self):
+        self.staff = get_user_model().objects.create_user(
+            username="cert_staff", password="StrongPass123!", is_staff=True
+        )
+        self.client.force_login(self.staff)
+        ConferenceDaySetting.objects.filter(day__in=[1, 2]).update(
+            attendance_enabled=True
+        )
+        self._next_code = 910000
+
+    def make_attendee(self, username, full_name, zone="Zone 1"):
+        user = get_user_model().objects.create_user(
+            username=username,
+            password="YA2026",
+            first_name=full_name.split()[0],
+        )
+        AttendeeProfile.objects.create(
+            user=user, full_name=full_name, zone_congregation=zone
+        )
+        return user
+
+    def mark_day(self, user, day):
+        self._next_code += 1
+        voucher = AttendanceVoucher.objects.create(
+            day=day, code=str(self._next_code)
+        )
+        AttendanceLog.objects.create(user=user, day=day, voucher=voucher)
+
+    def mark_both(self, user):
+        self.mark_day(user, 1)
+        self.mark_day(user, 2)
+
+    def test_list_shows_only_attendees_who_completed_both_days(self):
+        both = self.make_attendee("both", "Juan Dela Cruz", "Zone 1")
+        day_one = self.make_attendee("dayone", "Maria Santos", "Zone 2")
+        day_two = self.make_attendee("daytwo", "Pedro Reyes", "Zone 3")
+        self.mark_both(both)
+        self.mark_day(day_one, 1)
+        self.mark_day(day_two, 2)
+
+        page = self.client.get(reverse("certificate_list"))
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.context["count"], 1)
+        self.assertEqual(page.context["attendees"][0]["user_id"], both.pk)
+        self.assertContains(page, "Juan Dela Cruz")
+        self.assertContains(page, "Zone 1")
+        self.assertNotContains(page, "Maria Santos")
+        self.assertNotContains(page, "Pedro Reyes")
+
+    def test_certificate_pages_are_staff_only(self):
+        attendee = self.make_attendee("member", "Member Name")
+        self.mark_both(attendee)
+        self.client.logout()
+
+        list_url = reverse("certificate_list")
+        self.assertRedirects(
+            self.client.get(list_url),
+            f"{reverse('admin_login')}?next={list_url}",
+        )
+
+        png_url = reverse("certificate_png", args=[attendee.pk])
+        self.assertRedirects(
+            self.client.get(png_url),
+            f"{reverse('admin_login')}?next={png_url}",
+        )
+
+        get_user_model().objects.create_user(
+            username="plain_member", password="YA2026"
+        )
+        self.client.login(username="plain_member", password="YA2026")
+        self.assertEqual(self.client.get(list_url).status_code, 302)
+        self.assertEqual(self.client.get(png_url).status_code, 302)
+
+    def test_incomplete_attendee_has_no_certificate(self):
+        attendee = self.make_attendee("halfway", "Halfway Attendee")
+        self.mark_day(attendee, 1)
+
+        self.assertEqual(
+            self.client.get(
+                reverse("certificate_png", args=[attendee.pk])
+            ).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.get(
+                reverse("certificate_pdf", args=[attendee.pk])
+            ).status_code,
+            404,
+        )
+
+    def test_png_draws_full_name_only_inside_name_box(self):
+        attendee = self.make_attendee("juan", "Juan Dela Cruz", "Zone 1")
+        self.mark_both(attendee)
+
+        response = self.client.get(
+            reverse("certificate_png", args=[attendee.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/png")
+        self.assertTrue(response.content.startswith(b"\x89PNG"))
+        self.assertIn("certificate_juan.png", response["Content-Disposition"])
+
+        rendered = Image.open(io.BytesIO(response.content)).convert("RGB")
+        source = Image.open(finders.find(CERTIFICATE_IMAGE_NAME)).convert("RGB")
+        self.assertEqual(rendered.size, source.size)
+
+        diff = ImageChops.difference(rendered, source).getbbox()
+        self.assertIsNotNone(diff)
+        left, top, right, bottom = CERTIFICATE_NAME_BOX
+        self.assertGreaterEqual(diff[0], left)
+        self.assertGreaterEqual(diff[1], top)
+        self.assertLessEqual(diff[2], right)
+        self.assertLessEqual(diff[3], bottom)
+
+    def test_long_full_name_fits_inside_name_box(self):
+        attendee = self.make_attendee(
+            "longname", "Maria Consuelo De La Cruz Santos", "Zone 9"
+        )
+        self.mark_both(attendee)
+
+        rendered = Image.open(
+            io.BytesIO(render_certificate_png(attendee))
+        ).convert("RGB")
+        source = Image.open(finders.find(CERTIFICATE_IMAGE_NAME)).convert("RGB")
+        diff = ImageChops.difference(rendered, source).getbbox()
+        self.assertIsNotNone(diff)
+        left, top, right, bottom = CERTIFICATE_NAME_BOX
+        self.assertGreaterEqual(diff[0], left)
+        self.assertGreaterEqual(diff[1], top)
+        self.assertLessEqual(diff[2], right)
+        self.assertLessEqual(diff[3], bottom)
+
+    def test_pdf_endpoint_returns_a4_landscape_pdf(self):
+        attendee = self.make_attendee("pdfuser", "Ana Santos", "Zone 4")
+        self.mark_both(attendee)
+
+        response = self.client.get(
+            reverse("certificate_pdf", args=[attendee.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))
+        self.assertIn(
+            "attachment;", response["Content-Disposition"]
+        )
+        self.assertIn("certificate_pdfuser.pdf", response["Content-Disposition"])
+        self.assertTrue(render_certificate_pdf(attendee).startswith(b"%PDF"))
+
+    def test_print_page_lists_completed_attendees_and_uses_landscape(self):
+        both = self.make_attendee("printme", "Juan Dela Cruz")
+        incomplete = self.make_attendee("noprint", "Maria Santos")
+        self.mark_both(both)
+        self.mark_day(incomplete, 1)
+
+        page = self.client.get(reverse("certificate_print"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "A4 landscape")
+        self.assertContains(page, "Juan Dela Cruz")
+        self.assertContains(
+            page, reverse("certificate_image", args=[both.pk])
+        )
+        self.assertNotContains(
+            page, reverse("certificate_image", args=[incomplete.pk])
+        )
+
+    def test_print_one_attendee_with_user_parameter(self):
+        first = self.make_attendee("first", "Juan Dela Cruz")
+        second = self.make_attendee("second", "Maria Santos")
+        self.mark_both(first)
+        self.mark_both(second)
+
+        page = self.client.get(
+            reverse("certificate_print"), {"user": first.pk}
+        )
+        self.assertContains(page, "Juan Dela Cruz")
+        self.assertNotContains(page, "Maria Santos")
+
+    def test_name_falls_back_to_user_name_without_profile(self):
+        user = get_user_model().objects.create_user(
+            username="noprofile",
+            password="YA2026",
+            first_name="Ana",
+            last_name="Cruz",
+        )
+        self.mark_both(user)
+
+        self.assertEqual(certificate_display_name(user), "Ana Cruz")
+        page = self.client.get(reverse("certificate_list"))
+        self.assertContains(page, "Ana Cruz")
+
+    def test_certificate_png_revalidates_with_etag(self):
+        attendee = self.make_attendee("etag", "Etag Person")
+        self.mark_both(attendee)
+        url = reverse("certificate_png", args=[attendee.pk])
+
+        first = self.client.get(url)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(first["Cache-Control"], "private, no-cache")
+        etag = first["ETag"]
+        self.assertTrue(etag)
+
+        cached = self.client.get(url, HTTP_IF_NONE_MATCH=etag)
+        self.assertEqual(cached.status_code, 304)
+        self.assertEqual(cached.content, b"")
+        self.assertEqual(cached["ETag"], etag)
+
+        AttendeeProfile.objects.filter(user=attendee).update(
+            full_name="Renamed Person"
+        )
+        changed = self.client.get(url, HTTP_IF_NONE_MATCH=etag)
+        self.assertEqual(changed.status_code, 200)
+        self.assertNotEqual(changed["ETag"], etag)
+
+    def test_print_sheet_uses_print_quality_jpeg(self):
+        attendee = self.make_attendee("printjpg", "Print Jpeg")
+        self.mark_both(attendee)
+
+        response = self.client.get(
+            reverse("certificate_image", args=[attendee.pk])
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/jpeg")
+        self.assertTrue(response.content.startswith(b"\xff\xd8\xff"))
+        png = self.client.get(reverse("certificate_png", args=[attendee.pk]))
+        self.assertLess(len(response.content), len(png.content))
+
+    def test_admin_dashboard_and_django_admin_link_to_certificates(self):
+        dashboard = self.client.get(reverse("admin_dashboard"))
+        self.assertContains(dashboard, reverse("certificate_list"))
+
+        self.staff.is_superuser = True
+        self.staff.save(update_fields=["is_superuser"])
+        admin_index = self.client.get(reverse("admin:index"))
+        self.assertContains(admin_index, reverse("certificate_list"))

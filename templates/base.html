@@ -14,25 +14,9 @@
       href="{% static 'images/favicon.png' %}"
     />
     <link rel="apple-touch-icon" href="{% static 'images/logo-circle.png' %}" />
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-      tailwind.config = {
-        theme: {
-          extend: {
-            colors: {
-              cream: "#F2E9DC",
-              navy: "#071F34",
-              forest: "#413F2F",
-              terra: "#956845",
-              sage: "#8A785F",
-              paper: "#F8F2EA",
-            },
-            fontFamily: { display: ["Georgia", "serif"] },
-          },
-        },
-      };
-    </script>
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}" />
     <link rel="stylesheet" href="{% static 'css/site.css' %}" />
+    <link rel="preload" as="image" href="{% static 'images/logo-circle.png' %}" />
     <script src="{% static 'js/main.js' %}" defer></script>
     {% block extra_head %}{% endblock %}
   </head>
@@ -74,6 +58,7 @@
             <a href="{% url 'admin_days' %}">Day controls &amp; vouchers</a>
             <a href="{% url 'account_manager' %}">Account management</a>
             <a href="{% url 'id_preview' %}">Event ID badges</a>
+            <a href="{% url 'certificate_list' %}">Completion certificates</a>
             <form method="post" action="{% url 'admin_logout' %}">
               {% csrf_token %}
               <button type="submit">Log out</button>
@@ -113,6 +98,7 @@
         <div class="flex items-center gap-3">
           {% if request.user.is_authenticated %}
             {% if request.user.is_staff %}
+              <a href="{% url 'certificate_list' %}" class="rounded-full border border-navy/20 px-5 py-3 text-xs uppercase tracking-widest">Certificates</a>
               <a href="{% url 'admin_dashboard' %}" class="rounded-full border border-navy/20 px-5 py-3 text-xs uppercase tracking-widest">Staff Dashboard</a>
             {% else %}
               <a href="{% url 'user_dashboard' %}" class="rounded-full border border-navy/20 px-5 py-3 text-xs uppercase tracking-widest">My Dashboard</a>

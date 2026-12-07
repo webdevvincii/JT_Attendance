@@ -49,6 +49,7 @@ class ConferenceRegistration(models.Model):
                 name="unique_person_zone_per_day",
             )
         ]
+        indexes = [models.Index(fields=["day"], name="registration_day_idx")]
 
     def __str__(self):
         return f"{self.full_name} — {self.get_day_display()}"
@@ -278,6 +279,7 @@ class AttendanceLog(models.Model):
                 name="unique_attendance_per_user_per_day",
             ),
         ]
+        indexes = [models.Index(fields=["day"], name="attendance_day_idx")]
 
     def __str__(self):
         return f"{self.user} — Day {self.day} at {self.marked_at:%Y-%m-%d %H:%M}"

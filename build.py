@@ -36,6 +36,12 @@ def main():
     print("Applying database migrations...")
     call_command("migrate", "--noinput", verbosity=1)
 
+    if is_vercel:
+        # WhiteNoise serves hashed copies from STATIC_ROOT at runtime, so the
+        # manifest has to exist in the deployed bundle.
+        print("Collecting static files...")
+        call_command("collectstatic", "--noinput", verbosity=0)
+
     User = get_user_model()
     if User.objects.filter(is_staff=False).exists():
         print("Attendee data already present; skipping initial fixture.")

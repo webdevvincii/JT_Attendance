@@ -31,6 +31,7 @@ GCash receipts, and export CSV reports.
 - Event ID generator: upload an applicant Excel/CSV file with full names and Gmail/email addresses, create or update attendee accounts with password `YA2026`, then print badges or download PNGs
 - Per-day attendance controls: independently open/close Day 1 and Day 2 attendance
 - Single-use 6-digit attendance vouchers with printable A4/Letter cut-sheet
+- Staff-only completion certificates for attendees who finish both Day 1 and Day 2, with PNG/PDF downloads and A4 landscape printing
 - Environment-based secrets and security settings
 
 ## Requirements
@@ -135,9 +136,16 @@ postgresql://USER:PASSWORD@HOST:PORT/DATABASE_NAME?sslmode=require
 | `/staff/attendees/day2/` | Day 2 attendee list and filters |
 | `/staff/export/day1/` | Day 1 CSV export |
 | `/staff/export/day2/` | Day 2 CSV export |
+| `/staff/certificates/` | Staff-only completion certificate list |
+| `/staff/certificates/print/` | Printable A4 landscape certificate sheet (`?user=<id>` for one attendee) |
+| `/staff/certificates/<id>/png/` | Download one attendee certificate as PNG |
+| `/staff/certificates/<id>/image/` | Print-quality JPEG used by the print sheet |
+| `/staff/certificates/<id>/pdf/` | Download one attendee certificate as PDF |
 | `/staff/ids/` | Upload applicant spreadsheet to generate event IDs |
 | `/staff/ids/preview/` | Preview, print, and download generated badges |
 | `/staff/ids/print/` | Printable A4 badge sheet |
+| `/staff/ids/<id>/png/` | Full-size badge PNG (print/download) |
+| `/staff/ids/<id>/thumb/` | Small JPEG preview used by the badge grid |
 | `/staff/ids/download/` | ZIP download of all badge PNGs |
 | `/staff/ids/clear/` | Clear all generated IDs (POST) |
 | `/staff/days/` | Open/close Day 1 and Day 2 registration and attendance |
@@ -233,6 +241,25 @@ The new tables are `ConferenceDaySetting`, `AttendanceVoucher`, `AttendanceLog`,
 and `AttendeeProfile`. Migration `0004_attendance_flow` seeds the two day-setting
 rows with registration open and attendance disabled.
 
+## Completion certificates
+
+Only staff members can generate certificates. Open **Completion Certificates**
+from the staff dashboard (`/staff/certificates/`) to see attendees who have
+attendance records for **both Day 1 and Day 2**. The same link is available in
+the staff header and on the Django admin index. Attendees without both days do
+not appear and their certificate endpoints return 404.
+
+- Certificates use `static/images/certificate.jpg` and draw the attendee's full
+  name in the blank band above the centre rule. The name comes from
+  `AttendeeProfile.full_name` and falls back to the Django user's name or
+  username.
+- Each attendee can be previewed or downloaded as a PNG, downloaded as an A4
+  landscape PDF, or opened in the print view.
+- **Print all certificates** opens `/staff/certificates/print/`, which prints
+  one certificate per A4 landscape page. Add `?user=<id>` to print only one.
+- Certificates are rendered on demand; no certificate files or database rows are
+  stored. This keeps the feature working on Vercel's ephemeral filesystem.
+
 ## Walk-in / unlisted attendees
 
 Use the **Create your account here** link on the home page, or open
@@ -264,18 +291,59 @@ Git). Uploaded receipts are stored under `media/payment_receipts/<day>/<year>/<m
 
 ## Static and media files
 
-- `static/css/site.css` — custom styling and offline fallbacks
+- `static/css/tailwind.css` — compiled Tailwind utilities (no CDN, no npm at runtime)
+- `tailwind.config.js` and `tailwind.input.css` — sources for the Tailwind build
+- `static/css/site.css` — custom styling, print rules, and offline fallbacks
 - `static/js/main.js` — shows/hides the receipt field based on payment selection
 - `static/images/logo-circle.png` — circular JESUS TOUCH logo used in the site header and dashboard
 - `static/images/logo.png` — original square 512 px logo asset
 - `static/images/favicon.png` — circular browser tab icon generated from the logo
 - `static/images/ya-image.jpg` — conference theme image on the landing page and dashboard
+- `static/images/btb.jpg` — "Blessed to be a Blessing" banner on the attendee dashboard
 - `static/images/id.jpg` — ID badge template used by the event ID generator
+- `static/images/certificate.jpg` — A4 landscape completion certificate template
 - `static/images/conference-poster.svg` — editable conference poster
 - `media/` — user-uploaded receipts (served by Django only when `DEBUG=True`)
 
 In production, run `python manage.py collectstatic` so WhiteNoise can serve
-`static/` and configure your web server or object storage for `media/`.
+`static/` and configure your web server or object storage for `media/`. The
+Vercel build hook (`build.py`) already runs `collectstatic`.
+
+### Rebuilding the Tailwind stylesheet
+
+Tailwind utilities are compiled ahead of time into `static/css/tailwind.css`
+instead of loading `cdn.tailwindcss.com` in the browser. After adding or
+changing utility classes in `templates/`, rebuild the file (no Node install is
+needed; use `npx tailwindcss` instead of the standalone binary if you prefer):
+
+```powershell
+# Standalone CLI, v3.4.x, downloaded from tailwindlabs/tailwindcss releases
+tailwindcss.exe -c tailwind.config.js -i tailwind.input.css -o static/css/tailwind.css --minify
+```
+
+Commit the regenerated `static/css/tailwind.css`; the site never compiles CSS
+at runtime.
+
+## Performance
+
+- **No Tailwind CDN.** The compiled stylesheet is ~16 KB instead of a ~100 KB
+  JavaScript compiler that rebuilds styles in every browser on every page load.
+- **Small images.** `btb.png` (1.27 MB) became `btb.jpg` (~150 KB) and the header
+  logo is stored at 128×128 (~10 KB) instead of 512×512 (~70 KB).
+- **Cached generated images.** Badges and certificates are rendered on demand
+  and served with an `ETag` plus `Cache-Control: private, no-cache`. A repeat
+  view answers a small `304 Not Modified` instead of re-rendering the artwork.
+- **Decoded artwork and fonts are reused** between requests (`registrations/
+  id_cards.py`, `registrations/certificates.py`), and PNGs use
+  `compress_level=6` instead of the far slower `optimize=True`.
+- **Fewer queries.** The staff dashboard counts check-ins with one aggregate
+  query instead of loading both attendance lists, and the badge grid loads
+  480 px JPEG thumbnails instead of full 1200×800 PNGs.
+- **SQLite WAL mode** is enabled per connection, so reads do not block during a
+  check-in and concurrent writers wait instead of failing with
+  `database is locked`.
+- **GZip** middleware compresses HTML responses.
+
 
 ## Production notes
 
@@ -311,7 +379,9 @@ In production, run `python manage.py collectstatic` so WhiteNoise can serve
 │   ├── __init__.py
 │   ├── admin.py
 │   ├── apps.py
+│   ├── certificates.py
 │   ├── forms.py
+│   ├── id_cards.py
 │   ├── models.py
 │   ├── tests.py
 │   └── views.py

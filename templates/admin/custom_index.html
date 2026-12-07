@@ -1,0 +1,13 @@
+{% extends "admin/index.html" %}
+{% block content %}
+<div class="module" style="margin-bottom: 20px;">
+  <h2>Conference tools</h2>
+  <div style="padding: 12px; display: flex; flex-wrap: wrap; gap: 8px;">
+    <a href="{% url 'certificate_list' %}" class="button">Completion certificates</a>
+    <a href="{% url 'admin_dashboard' %}" class="button">Staff dashboard</a>
+    <a href="{% url 'id_preview' %}" class="button">Event ID badges</a>
+    <a href="{% url 'admin_days' %}" class="button">Day controls &amp; vouchers</a>
+  </div>
+</div>
+{{ block.super }}
+{% endblock %}

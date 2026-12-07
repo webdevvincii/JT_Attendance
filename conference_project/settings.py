@@ -69,6 +69,7 @@ INSTALLED_APPS = [
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "django.middleware.gzip.GZipMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -115,6 +116,11 @@ if DATABASE_URL.startswith(("postgres://", "postgresql://")):
         "HOST": parsed.hostname or "localhost",
         "PORT": parsed.port or 5432,
         "OPTIONS": options,
+        # Reuse connections between requests so bursts of check-ins do not pay
+        # a TLS handshake for every write. Set DB_CONN_MAX_AGE=0 on serverless
+        # hosts if the database has a low connection limit.
+        "CONN_MAX_AGE": int(os.getenv("DB_CONN_MAX_AGE", "60")),
+        "CONN_HEALTH_CHECKS": True,
     }}
 elif IS_VERCEL:
     raise RuntimeError("Set DATABASE_URL to a PostgreSQL connection string on Vercel.")
@@ -122,7 +128,21 @@ else:
     DATABASES = {"default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": BASE_DIR / "db.sqlite3",
+        # Wait instead of failing with "database is locked" when several
+        # staff/attendees write at the same time. WAL mode is enabled in
+        # registrations/apps.py.
+        "OPTIONS": {"timeout": 20},
     }}
+
+# Process-local cache used for small, frequently rebuilt data (certificate and
+# badge renders, dashboard counters). LocMem is per-process, so nothing
+# important is stored here.
+CACHES = {"default": {
+    "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+    "LOCATION": "jesustouch-ya-cache",
+    "TIMEOUT": 600,
+    "OPTIONS": {"MAX_ENTRIES": 2000},
+}}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

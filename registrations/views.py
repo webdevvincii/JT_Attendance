@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import io
 import zipfile
 
@@ -7,13 +8,20 @@ from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import ProtectedError, Q
-from django.http import HttpResponse
+from django.db.models import Count, ProtectedError, Q
+from django.http import HttpResponse, HttpResponseNotModified
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse
 from django.utils.text import slugify
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
+from .certificates import (
+    certificate_cache_key,
+    certificate_display_name,
+    render_certificate_jpeg,
+    render_certificate_pdf,
+    render_certificate_png,
+)
 from .forms import (
     AccountCreateForm,
     IDBadgeForm,
@@ -21,7 +29,13 @@ from .forms import (
     RegistrationForm,
     WalkInRegistrationForm,
 )
-from .id_cards import extract_first_name, read_attendees, render_badge
+from .id_cards import (
+    badge_cache_key,
+    extract_first_name,
+    read_attendees,
+    render_badge,
+    render_badge_thumbnail,
+)
 from .models import (
     AttendanceLog,
     AttendanceVoucher,
@@ -44,37 +58,89 @@ ATTENDANCE_DAY_LABELS = {
 
 def _get_day_settings():
     """Return the Day 1 and Day 2 setting rows, creating them if missing."""
-    settings = {}
+    settings = ConferenceDaySetting.objects.in_bulk((1, 2), field_name="day")
     for day in (1, 2):
-        setting, _ = ConferenceDaySetting.objects.get_or_create(day=day)
-        settings[day] = setting
+        if day not in settings:
+            settings[day], _ = ConferenceDaySetting.objects.get_or_create(day=day)
     return settings
 
 
 def _attendance_rows(day):
-    """Return staff-friendly check-in rows for one conference day."""
+    """Return staff-friendly check-in rows for one conference day.
+
+    ``values()`` reads only the columns the table needs instead of building an
+    ``AttendanceLog`` and ``User`` model instance per check-in.
+    """
     logs = (
         AttendanceLog.objects.filter(day=day)
-        .select_related("user", "voucher", "user__attendee_profile")
+        .values(
+            "user__username",
+            "user__first_name",
+            "user__last_name",
+            "user__attendee_profile__full_name",
+            "user__attendee_profile__zone_congregation",
+            "voucher__code",
+            "marked_at",
+        )
         .order_by("-marked_at")
     )
     rows = []
     for log in logs:
-        profile = getattr(log.user, "attendee_profile", None)
+        first_name = log["user__first_name"] or ""
+        last_name = log["user__last_name"] or ""
         rows.append({
-            "username": log.user.username,
-            "first_name": log.user.first_name or log.user.username,
+            "username": log["user__username"],
+            "first_name": first_name or log["user__username"],
             "full_name": (
-                (profile.full_name if profile else "")
-                or log.user.get_full_name()
-                or log.user.first_name
-                or log.user.username
+                log["user__attendee_profile__full_name"]
+                or f"{first_name} {last_name}".strip()
+                or first_name
+                or log["user__username"]
             ),
-            "zone": (profile.zone_congregation if profile else "") or "—",
-            "voucher": log.voucher.code,
-            "marked_at": log.marked_at,
+            "zone": log["user__attendee_profile__zone_congregation"] or "—",
+            "voucher": log["voucher__code"],
+            "marked_at": log["marked_at"],
         })
     return rows
+
+
+def _attendance_counts():
+    """Return {day: check-in count} for both conference days in one query."""
+    counts = dict(
+        AttendanceLog.objects.order_by()
+        .values_list("day")
+        .annotate(total=Count("id"))
+        .values_list("day", "total")
+    )
+    return {day: counts.get(day, 0) for day in (1, 2)}
+
+
+def _completed_attendees():
+    """Return users with attendance records for both Day 1 and Day 2."""
+    User = get_user_model()
+    completed_ids = (
+        AttendanceLog.objects.order_by()
+        .values("user_id")
+        .annotate(day_count=Count("day", distinct=True))
+        .filter(day_count=2)
+        .values_list("user_id", flat=True)
+    )
+    return (
+        User.objects.filter(pk__in=completed_ids, is_staff=False)
+        .select_related("attendee_profile")
+        .order_by("username")
+    )
+
+
+def _certificate_row(user):
+    """Return the staff-list details for one certificate."""
+    profile = getattr(user, "attendee_profile", None)
+    return {
+        "user_id": user.pk,
+        "username": user.username,
+        "full_name": certificate_display_name(user),
+        "zone": (profile.zone_congregation if profile else "") or "—",
+    }
 
 
 def _generate_vouchers(day, count=100):
@@ -351,16 +417,17 @@ def admin_logout(request):
 
 @user_passes_test(staff_required, login_url="admin_login")
 def admin_dashboard(request):
-    attendance_days = []
-    for slug, day in ATTENDANCE_DAY_BY_SLUG.items():
-        rows = _attendance_rows(day)
-        attendance_days.append({
+    counts = _attendance_counts()
+    attendance_days = [
+        {
             "number": day,
             "slug": slug,
             "label": ATTENDANCE_DAY_LABELS[day],
-            "count": len(rows),
-        })
-    return render(request, "registrations/staff_dashboard.html", {
+            "count": counts[day],
+        }
+        for slug, day in ATTENDANCE_DAY_BY_SLUG.items()
+    ]
+    return render(request, "registrations/admin_dashboard.html", {
         "attendance_days": attendance_days,
         "account_count": get_user_model().objects.filter(is_staff=False).count(),
     })
@@ -458,15 +525,24 @@ def account_delete(request, pk):
 def admin_days(request):
     """Staff controls for turning each day's attendance on or off."""
     setting_map = _get_day_settings()
+    voucher_stats = {
+        row["day"]: row
+        for row in AttendanceVoucher.objects.order_by()
+        .values("day")
+        .annotate(
+            total=Count("id"),
+            used=Count("id", filter=Q(is_used=True)),
+        )
+    }
     days = []
     for day in (1, 2):
-        vouchers = AttendanceVoucher.objects.filter(day=day)
+        stats = voucher_stats.get(day, {"total": 0, "used": 0})
         days.append({
             "number": day,
             "label": ATTENDANCE_DAY_LABELS[day],
             "setting": setting_map[day],
-            "voucher_count": vouchers.count(),
-            "used_count": vouchers.filter(is_used=True).count(),
+            "voucher_count": stats["total"],
+            "used_count": stats["used"],
         })
     return render(request, "registrations/admin_days.html", {"days": days})
 
@@ -663,6 +739,104 @@ def export_attendees(request, day):
 
 
 @user_passes_test(staff_required, login_url="admin_login")
+def certificate_list(request):
+    """List attendees who completed both days and can receive a certificate."""
+    attendees = [_certificate_row(user) for user in _completed_attendees()]
+    return render(request, "registrations/certificate_list.html", {
+        "attendees": attendees,
+        "count": len(attendees),
+    })
+
+
+def _cached_bytes_response(
+    request, *, cache_key, render_bytes, content_type, filename, disposition="inline"
+):
+    """Serve generated bytes with a cheap revalidation path.
+
+    Image rendering is by far the slowest part of the certificate and badge
+    pages. An ``ETag`` lets the browser ask "still current?" and get a tiny
+    304 response instead of re-rendering and re-downloading. The tag includes
+    the template file's modification time, so replacing the artwork still
+    takes effect immediately.
+    """
+    etag = '"%s"' % hashlib.sha1(cache_key.encode("utf-8")).hexdigest()
+    if request.headers.get("If-None-Match") == etag:
+        response = HttpResponseNotModified()
+    else:
+        response = HttpResponse(render_bytes(), content_type=content_type)
+    response["ETag"] = etag
+    # Staff-only content: the browser may keep it, but must revalidate.
+    response["Cache-Control"] = "private, no-cache"
+    response["Content-Disposition"] = f'{disposition}; filename="{filename}"'
+    return response
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def certificate_png(request, pk):
+    """Return one attendee's certificate as a PNG image."""
+    user = get_object_or_404(_completed_attendees(), pk=pk)
+    filename = slugify(user.username) or f"attendee-{user.pk}"
+    disposition = "attachment" if request.GET.get("download") else "inline"
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{certificate_cache_key(user)}:png",
+        render_bytes=lambda: render_certificate_png(user),
+        content_type="image/png",
+        filename=f"certificate_{filename}.png",
+        disposition=disposition,
+    )
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def certificate_image(request, pk):
+    """Return one certificate as a print-quality JPEG for the print sheet."""
+    user = get_object_or_404(_completed_attendees(), pk=pk)
+    filename = slugify(user.username) or f"attendee-{user.pk}"
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{certificate_cache_key(user)}:jpg",
+        render_bytes=lambda: render_certificate_jpeg(user),
+        content_type="image/jpeg",
+        filename=f"certificate_{filename}.jpg",
+    )
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def certificate_pdf(request, pk):
+    """Return one attendee's certificate as an A4 landscape PDF."""
+    user = get_object_or_404(_completed_attendees(), pk=pk)
+    filename = slugify(user.username) or f"attendee-{user.pk}"
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{certificate_cache_key(user)}:pdf",
+        render_bytes=lambda: render_certificate_pdf(user),
+        content_type="application/pdf",
+        filename=f"certificate_{filename}.pdf",
+        disposition="attachment",
+    )
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def certificate_print(request):
+    """Print all completed certificates, or one with ?user=<id>."""
+    attendees = [_certificate_row(user) for user in _completed_attendees()]
+    user_id = request.GET.get("user", "").strip()
+    if user_id:
+        try:
+            user_id = int(user_id)
+        except ValueError:
+            user_id = None
+        if user_id is not None:
+            user = get_object_or_404(_completed_attendees(), pk=user_id)
+            attendees = [_certificate_row(user)]
+
+    return render(request, "registrations/certificate_print.html", {
+        "attendees": attendees,
+        "count": len(attendees),
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
 def id_generator(request):
     """Upload an applicant spreadsheet to regenerate IDs and sync accounts."""
     if request.method == "POST":
@@ -779,13 +953,8 @@ def id_preview(request):
     badges = list(EventID.objects.all())
     if not badges:
         return redirect("id_generator")
-    badge_forms = [
-        (badge, IDBadgeForm(initial={"name": badge.first_name}))
-        for badge in badges
-    ]
     return render(request, "registrations/id_preview.html", {
         "badges": badges,
-        "badge_forms": badge_forms,
         "count": len(badges),
     })
 
@@ -804,13 +973,28 @@ def id_print(request):
 @user_passes_test(staff_required, login_url="admin_login")
 def id_badge_png(request, pk):
     badge = get_object_or_404(EventID, pk=pk)
-    response = HttpResponse(render_badge(badge), content_type="image/png")
     disposition = "attachment" if request.GET.get("download") else "inline"
-    response["Content-Disposition"] = f'{disposition}; filename="{badge.badge_number}.png"'
-    # Always serve the current ID template, not a browser-cached older badge.
-    response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
-    response["Pragma"] = "no-cache"
-    return response
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{badge_cache_key(badge)}:png",
+        render_bytes=lambda: render_badge(badge),
+        content_type="image/png",
+        filename=f"{badge.badge_number}.png",
+        disposition=disposition,
+    )
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+def id_badge_thumb(request, pk):
+    """Return a small JPEG preview used by the badge grid (not for printing)."""
+    badge = get_object_or_404(EventID, pk=pk)
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{badge_cache_key(badge)}:thumb",
+        render_bytes=lambda: render_badge_thumbnail(badge),
+        content_type="image/jpeg",
+        filename=f"{badge.badge_number}_preview.jpg",
+    )
 
 
 @user_passes_test(staff_required, login_url="admin_login")
@@ -818,7 +1002,10 @@ def id_badges_zip(request):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for badge in EventID.objects.all():
-            archive.writestr(f"{badge.badge_number}_{badge.first_name}.png", render_badge(badge))
+            archive.writestr(
+                f"{badge.badge_number}_{badge.first_name}.png",
+                render_badge(badge, optimize=True),
+            )
     response = HttpResponse(buffer.getvalue(), content_type="application/zip")
     response["Content-Disposition"] = 'attachment; filename="event_ids.zip"'
     response["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"

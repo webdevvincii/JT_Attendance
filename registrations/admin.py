@@ -11,6 +11,7 @@ from .models import (
 admin.site.site_header = "JESUS TOUCH — Conference Administration"
 admin.site.site_title = "Conference Admin"
 admin.site.index_title = "Blessed to Be a Blessing"
+admin.site.index_template = "admin/custom_index.html"
 
 @admin.register(ConferenceRegistration)
 class ConferenceRegistrationAdmin(admin.ModelAdmin):

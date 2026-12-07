@@ -1,9 +1,8 @@
-{% extends "base.html" %} 
-{% load static %} 
-{% block title %}AdminDashboard{%endblock %} 
-{% block site_header %} 
-{% endblock %} 
-{% block content%}
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Admin Dashboard{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
 <section class="max-w-6xl mx-auto px-5 py-10">
   <div class="flex flex-wrap justify-between items-end gap-4">
     <div class="flex items-center gap-4">
@@ -22,11 +21,18 @@
         </p>
       </div>
     </div>
-    <a
-      href="{% url 'admin_logout' %}"
-      class="border border-red-500 text-red-600 rounded-full px-5 py-2 text-sm font-semibold"
-      >Log out</a
-    >
+    <div class="flex flex-wrap gap-3">
+      <a
+        href="{% url 'certificate_list' %}"
+        class="bg-navy text-cream hover:scale-105 transition-transform rounded-full px-5 py-2 text-sm font-semibold"
+        >Certificates</a
+      >
+      <a
+        href="{% url 'admin_logout' %}"
+        class="border border-red-500 text-red-600 hover:scale-105 transition-transform rounded-full px-5 py-2 text-sm font-semibold"
+        >Log out</a
+      >
+    </div>
   </div>
 
   <div class="mt-7 bg-paper border border-navy/10 rounded-3xl overflow-hidden">
@@ -51,9 +57,7 @@
       <span class="text-xs tracking-widest uppercase text-cream/70"
         >{{ item.label }}</span
       >
-      <h2 class="font-display text-3xl mt-2">
-        Day {{ item.number }} Attendees
-      </h2>
+      <h2 class="font-display text-3xl mt-2">Day {{ item.number }} Attendees</h2>
       <p class="mt-2 text-sm text-cream/75">{{ item.count }} checked in</p>
       <span
         class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
@@ -80,6 +84,23 @@
       >
     </a>
     <a
+      href="{% url 'certificate_list' %}"
+      class="bg-sage text-cream rounded-2xl p-7 md:col-span-2"
+    >
+      <span class="text-xs tracking-widest uppercase text-cream/80"
+        >Completion certificates</span
+      >
+      <h2 class="font-display text-3xl mt-2">Print &amp; Download Certificates</h2>
+      <p class="mt-2 text-sm text-cream/85">
+        Attendees who completed Day 1 and Day 2 appear automatically. Download
+        PNG or PDF copies, or print them on A4 landscape paper.
+      </p>
+      <span
+        class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
+        >Open certificates →</span
+      >
+    </a>
+    <a
       href="{% url 'admin_days' %}"
       class="bg-sage text-cream rounded-2xl p-7 md:col-span-2"
     >
@@ -88,8 +109,7 @@
       >
       <h2 class="font-display text-3xl mt-2">Manage Day 1 &amp; Day 2</h2>
       <p class="mt-2 text-sm text-cream/85">
-        Open or close each day, generate 100 single-use vouchers, and print
-        cuttable sheets.
+        Open or close each day, generate 100 single-use vouchers, and print cuttable sheets.
       </p>
       <span
         class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
@@ -101,12 +121,12 @@
       class="bg-forest text-cream rounded-2xl p-7 md:col-span-2"
     >
       <span class="text-xs tracking-widest uppercase text-cream/80"
-        >Account management</span
+        >Account Management</span
       >
       <h2 class="font-display text-3xl mt-2">Manage Accounts</h2>
       <p class="mt-2 text-sm text-cream/85">
-        {{ account_count }} attendee account(s). Add an account, reset a
-        password to YA2026, or remove an account.
+        {{ account_count }} attendee account(s). Add an account, reset a password to
+        YA2026, or remove an account.
       </p>
       <span
         class="inline-block mt-5 bg-cream text-navy rounded-full px-5 py-2 text-sm font-semibold"
