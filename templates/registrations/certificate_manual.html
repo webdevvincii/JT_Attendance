@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Manual Certificate | Admin{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<section class="max-w-5xl mx-auto px-5 py-10">
+  <a href="{% url 'certificate_list' %}" class="text-sm text-sage hover:text-terra">← Back to certificates</a>
+
+  <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold mt-6">Completion certificates</p>
+  <h1 class="font-display text-4xl font-bold mt-2">Certificate by name</h1>
+  <p class="text-sm text-slate-600 mt-1">
+    Type any name to generate a certificate without an attendee account — useful for
+    speakers, guests, or corrections. Nothing is saved; download the file you need.
+  </p>
+
+  <form method="get" class="mt-7 bg-paper border border-navy/10 rounded-3xl p-6">
+    <label for="{{ form.full_name.id_for_label }}" class="field-label">{{ form.full_name.label }}</label>
+    <div class="flex flex-wrap gap-3 items-start">
+      <div class="flex-1 min-w-[240px]">
+        {{ form.full_name }}
+        {{ form.full_name.errors }}
+      </div>
+      <button type="submit" class="rounded-full bg-forest text-cream px-6 py-3 text-sm font-semibold hover:bg-navy transition">
+        Create certificate
+      </button>
+    </div>
+  </form>
+
+  {% if name %}
+  <div class="mt-7 bg-paper border border-navy/10 rounded-3xl p-6">
+    <div class="flex flex-wrap justify-between items-end gap-4">
+      <div>
+        <h2 class="font-display text-2xl font-bold">{{ display_name }}</h2>
+        <p class="text-xs text-slate-500 mt-1">A4 landscape · generated from certificate.jpg</p>
+      </div>
+      <div class="flex flex-wrap gap-3">
+        <a href="{% url 'certificate_manual_png' %}?full_name={{ name|urlencode }}" target="_blank" rel="noopener" class="rounded-full border border-navy/20 px-5 py-3 text-sm">
+          Open image ↗
+        </a>
+        <a href="{% url 'certificate_manual_png' %}?full_name={{ name|urlencode }}&download=1" class="rounded-full bg-navy text-cream px-5 py-3 text-sm font-semibold">
+          Download PNG ↓
+        </a>
+        <a href="{% url 'certificate_manual_pdf' %}?full_name={{ name|urlencode }}" class="rounded-full bg-forest text-cream px-5 py-3 text-sm font-semibold">
+          Download PDF ↓
+        </a>
+      </div>
+    </div>
+
+    <img
+      src="{% url 'certificate_manual_png' %}?full_name={{ name|urlencode }}"
+      alt="Certificate preview for {{ display_name }}"
+      class="mt-5 w-full rounded-2xl border border-navy/10"
+    />
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

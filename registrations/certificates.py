@@ -6,6 +6,8 @@ import os
 from django.contrib.staticfiles import finders
 from PIL import Image, ImageDraw, ImageFont
 
+from .id_cards import _smart_title
+
 # Certificate template copied from the uploaded artwork as
 # `static/images/certificate.jpg` (2000 x 1414, same layout as the original
 # 1491 x 1055 certificate with signature added).
@@ -46,6 +48,16 @@ def attendee_full_name(user):
 def certificate_display_name(user):
     """Return the title-cased full name printed on the certificate."""
     return attendee_full_name(user).title()
+
+
+def certificate_name_for_manual(name):
+    """Clean a manually typed certificate name for display.
+
+    Mixed-case names (e.g. "McDonald") are kept as typed; ALL-CAPS or all
+    lowercase input is title-cased the same way imported attendee names are.
+    """
+    return _smart_title(" ".join(str(name or "").split()))
+
 
 
 def _font(size):
@@ -114,6 +126,11 @@ def _load_template(path):
 
 def render_certificate(user):
     """Return a rendered certificate image for one attendee."""
+    return render_certificate_name(certificate_display_name(user))
+
+
+def render_certificate_name(name):
+    """Return a rendered certificate image for an arbitrary display name."""
     theme_path = finders.find(CERTIFICATE_IMAGE_NAME)
     if not theme_path:
         raise FileNotFoundError(f"Missing static/{CERTIFICATE_IMAGE_NAME}")
@@ -121,7 +138,6 @@ def render_certificate(user):
     image = _load_template(theme_path)
 
     draw = ImageDraw.Draw(image)
-    name = certificate_display_name(user)
 
     width, height = image.size
     scale_x = width / 1491
@@ -148,13 +164,22 @@ def render_certificate(user):
     return image
 
 
-def render_certificate_png(user):
-    """Return PNG bytes for one certificate."""
+def _png_bytes(image):
     output = io.BytesIO()
     # compress_level 6 is the default and roughly 4x faster than optimize=True
     # for a barely smaller file.
-    render_certificate(user).save(output, format="PNG", compress_level=6)
+    image.save(output, format="PNG", compress_level=6)
     return output.getvalue()
+
+
+def render_certificate_png(user):
+    """Return PNG bytes for one certificate."""
+    return _png_bytes(render_certificate(user))
+
+
+def render_name_png(name):
+    """Return PNG bytes for a manually typed certificate name."""
+    return _png_bytes(render_certificate_name(certificate_name_for_manual(name)))
 
 
 def render_certificate_jpeg(user):
@@ -170,18 +195,34 @@ def render_certificate_jpeg(user):
     return output.getvalue()
 
 
-def render_certificate_pdf(user):
-    """Return an A4 landscape PDF for one certificate."""
+def _pdf_bytes(image):
     output = io.BytesIO()
-    image = render_certificate(user).resize(
-        PDF_SIZE, Image.Resampling.LANCZOS
-    )
+    image = image.resize(PDF_SIZE, Image.Resampling.LANCZOS)
     image.save(output, format="PDF", resolution=PDF_DPI)
     return output.getvalue()
 
 
+def render_certificate_pdf(user):
+    """Return an A4 landscape PDF for one certificate."""
+    return _pdf_bytes(render_certificate(user))
+
+
+def render_name_pdf(name):
+    """Return an A4 landscape PDF for a manually typed certificate name."""
+    return _pdf_bytes(render_certificate_name(certificate_name_for_manual(name)))
+
+
+def _template_mtime():
+    path = finders.find(CERTIFICATE_IMAGE_NAME)
+    return os.path.getmtime(path) if path else 0
+
+
 def certificate_cache_key(user):
     """Return a short value that changes when the name or template changes."""
-    path = finders.find(CERTIFICATE_IMAGE_NAME)
-    mtime = os.path.getmtime(path) if path else 0
-    return f"{user.pk}:{certificate_display_name(user)}:{mtime}"
+    return f"{user.pk}:{certificate_display_name(user)}:{_template_mtime()}"
+
+
+def manual_certificate_cache_key(name):
+    """Return a short value that changes when the manual name or template changes."""
+    return f"manual:{certificate_name_for_manual(name)}:{_template_mtime()}"
+

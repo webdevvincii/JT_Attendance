@@ -20,15 +20,20 @@ from django.views.decorators.http import require_http_methods
 from .certificates import (
     certificate_cache_key,
     certificate_display_name,
+    certificate_name_for_manual,
+    manual_certificate_cache_key,
     render_certificate_jpeg,
     render_certificate_pdf,
     render_certificate_png,
+    render_name_pdf,
+    render_name_png,
 )
 from .forms import (
     AccountCreateForm,
     AccountEditForm,
     IDBadgeForm,
     IDUploadForm,
+    ManualCertificateForm,
     RegistrationForm,
     WalkInRegistrationForm,
 )
@@ -1014,6 +1019,67 @@ def certificate_print(request):
         "attendees": attendees,
         "count": len(attendees),
     })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["GET"])
+def certificate_manual(request):
+    """Type a name and preview or download a certificate without an account."""
+    form = ManualCertificateForm(request.GET or None)
+    name = form.cleaned_data["full_name"] if form.is_valid() else ""
+    return render(request, "registrations/certificate_manual.html", {
+        "form": form,
+        "name": name,
+        "display_name": certificate_name_for_manual(name),
+    })
+
+
+def _manual_certificate_name(request):
+    """Return (name, display_name) for a valid manual certificate request."""
+    form = ManualCertificateForm(request.GET or None)
+    if not form.is_valid():
+        return None
+    name = form.cleaned_data["full_name"]
+    return name, certificate_name_for_manual(name)
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["GET"])
+def certificate_manual_png(request):
+    """Return a manually named certificate as a PNG image."""
+    cleaned = _manual_certificate_name(request)
+    if not cleaned:
+        return redirect("certificate_manual")
+    name, display = cleaned
+    filename = slugify(display) or "certificate"
+    disposition = "attachment" if request.GET.get("download") else "inline"
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{manual_certificate_cache_key(name)}:png",
+        render_bytes=lambda: render_name_png(name),
+        content_type="image/png",
+        filename=f"certificate_{filename}.png",
+        disposition=disposition,
+    )
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["GET"])
+def certificate_manual_pdf(request):
+    """Return a manually named certificate as an A4 landscape PDF."""
+    cleaned = _manual_certificate_name(request)
+    if not cleaned:
+        return redirect("certificate_manual")
+    name, display = cleaned
+    filename = slugify(display) or "certificate"
+    return _cached_bytes_response(
+        request,
+        cache_key=f"{manual_certificate_cache_key(name)}:pdf",
+        render_bytes=lambda: render_name_pdf(name),
+        content_type="application/pdf",
+        filename=f"certificate_{filename}.pdf",
+        disposition="attachment",
+    )
 
 
 @user_passes_test(staff_required, login_url="admin_login")

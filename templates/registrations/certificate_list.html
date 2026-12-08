@@ -16,6 +16,35 @@
     </div>
   </div>
 
+  <div class="mt-7 bg-paper border border-navy/10 rounded-3xl p-6">
+    <div class="flex flex-wrap justify-between items-end gap-4">
+      <div>
+        <h2 class="font-display text-2xl font-bold">Add a certificate by name</h2>
+        <p class="text-xs text-slate-500 mt-1">
+          Generate a certificate for any typed name without an attendee account
+          (speaker, guest, or a corrected name).
+        </p>
+      </div>
+      <form method="get" action="{% url 'certificate_manual' %}" class="flex flex-wrap gap-3 items-start">
+        <div>
+          <label for="manual_certificate_name" class="field-label">Full name</label>
+          <input
+            class="form-control"
+            id="manual_certificate_name"
+            name="full_name"
+            maxlength="180"
+            autocomplete="off"
+            placeholder="Type the name printed on the certificate"
+            required
+          />
+        </div>
+        <button type="submit" class="rounded-full bg-forest text-cream px-6 py-3 text-sm font-semibold hover:bg-navy transition mt-6">
+          Create certificate
+        </button>
+      </form>
+    </div>
+  </div>
+
   <div class="overflow-x-auto bg-paper border border-navy/10 rounded-2xl mt-7">
     <table class="w-full text-sm text-left min-w-[780px]">
       <thead>

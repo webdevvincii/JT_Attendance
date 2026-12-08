@@ -191,6 +191,32 @@ class AccountEditForm(forms.Form):
         return self.cleaned_data["zone_congregation"].strip()
 
 
+class ManualCertificateForm(forms.Form):
+    """Render a certificate for a typed name without an attendee account."""
+
+    full_name = forms.CharField(
+        label="Full name",
+        max_length=180,
+        error_messages={"required": "Enter a name to print on the certificate."},
+        widget=forms.TextInput(
+            attrs={
+                "placeholder": "Type the name printed on the certificate",
+                "autocomplete": "off",
+            }
+        ),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["full_name"].widget.attrs.update({"class": "form-control"})
+
+    def clean_full_name(self):
+        name = " ".join(self.cleaned_data["full_name"].split())
+        if not name:
+            raise forms.ValidationError("Enter a name to print on the certificate.")
+        return name
+
+
 class WalkInRegistrationForm(forms.Form):
     """Collect only the details needed to create a walk-in attendee account."""
 

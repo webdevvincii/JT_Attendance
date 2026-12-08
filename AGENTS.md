@@ -12,7 +12,7 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 .\.venv\Scripts\python.exe manage.py test registrations
 ```
 
-- Full suite is 96 tests and takes ~2-3 minutes; that is normal.
+- Full suite is 101 tests and takes ~2-3 minutes; that is normal.
 - Run one test class/method: `.\.venv\Scripts\python.exe manage.py test registrations.tests.EventIDTests.test_upload_extracts_first_names_and_serves_badges`.
 - No linter or CI is configured. Python code follows Black formatting (VS Code formats on save).
 - Create a staff login with `createsuperuser`; staff pages require `is_staff=True`.
@@ -34,7 +34,7 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 - `AttendanceLog.mark()` is intentionally atomic: `transaction.atomic()` + `select_for_update()` + conditional `update(is_used=False, used_by__isnull=True)` compare-and-swap. Preserve this when changing attendance logic.
 - `ConferenceDaySetting` rows are seeded by migration `0004_attendance_flow`; `_get_day_settings()` also creates missing rows. Tests assume both day rows exist.
 - Badge output is tied to `static/images/id.jpg` dimensions and the `NAME_BOX` constants in `id_cards.py`; fonts are bundled in `static/fonts/`. Tests assert that only the name band changes, so changing the template image requires updating those constants/tests.
-- Completion certificates are staff-only (`/staff/certificates/`). Eligibility means non-staff users with `AttendanceLog` rows for both days. Rendering lives in `registrations/certificates.py` and uses `static/images/certificate.jpg` plus its own `NAME_BOX`; certificates are generated on demand, not stored.
+- Completion certificates are staff-only (`/staff/certificates/`). Eligibility means non-staff users with `AttendanceLog` rows for both days. Staff can also generate a certificate for any typed name at `/staff/certificates/manual/` (no account or attendance needed, nothing stored). Rendering lives in `registrations/certificates.py` and uses `static/images/certificate.jpg` plus its own `NAME_BOX`; certificates are generated on demand, not stored.
 
 ## Performance rules
 

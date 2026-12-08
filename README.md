@@ -31,7 +31,7 @@ GCash receipts, and export CSV reports.
 - Event ID generator: upload an applicant Excel/CSV file with full names and Gmail/email addresses, create or update attendee accounts with password `YA2026`, then print badges or download PNGs
 - Per-day attendance controls: independently open/close Day 1 and Day 2 attendance
 - Single-use 6-digit attendance vouchers with printable A4/Letter cut-sheets and PDF downloads
-- Staff-only completion certificates for attendees who finish both Day 1 and Day 2, with PNG/PDF downloads and A4 landscape printing
+- Staff-only completion certificates for attendees who finish both Day 1 and Day 2, plus manual certificates for any typed name, with PNG/PDF downloads and A4 landscape printing
 - Environment-based secrets and security settings
 
 ## Requirements
@@ -137,6 +137,9 @@ postgresql://USER:PASSWORD@HOST:PORT/DATABASE_NAME?sslmode=require
 | `/staff/export/day1/` | Day 1 CSV export |
 | `/staff/export/day2/` | Day 2 CSV export |
 | `/staff/certificates/` | Staff-only completion certificate list |
+| `/staff/certificates/manual/` | Create a certificate for a manually typed name (`?full_name=...`) |
+| `/staff/certificates/manual/png/` | Preview/download a manual certificate as PNG (`?full_name=...`) |
+| `/staff/certificates/manual/pdf/` | Download a manual certificate as PDF (`?full_name=...`) |
 | `/staff/certificates/print/` | Printable A4 landscape certificate sheet (`?user=<id>` for one attendee) |
 | `/staff/certificates/<id>/png/` | Download one attendee certificate as PNG |
 | `/staff/certificates/<id>/image/` | Print-quality JPEG used by the print sheet |
@@ -259,6 +262,11 @@ not appear and their certificate endpoints return 404.
   username.
 - Each attendee can be previewed or downloaded as a PNG, downloaded as an A4
   landscape PDF, or opened in the print view.
+- **Add a certificate by name** on the certificate list opens
+  `/staff/certificates/manual/`. Type any full name to preview it and download
+  PNG/PDF files without creating an account or recording attendance. Manually
+  typed names are normalized like imported names (ALL-CAPS becomes title case;
+  mixed case such as "McDonald" is kept).
 - **Print all certificates** opens `/staff/certificates/print/`, which prints
   one certificate per A4 landscape page. Add `?user=<id>` to print only one.
 - Certificates are rendered on demand; no certificate files or database rows are

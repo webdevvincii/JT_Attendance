@@ -1435,6 +1435,8 @@ class CertificateTests(TestCase):
         self.assertEqual(page.context["attendees"][0]["user_id"], both.pk)
         self.assertContains(page, "Juan Dela Cruz")
         self.assertContains(page, "Zone 1")
+        self.assertContains(page, "Add a certificate by name")
+        self.assertContains(page, reverse("certificate_manual"))
         self.assertNotContains(page, "Maria Santos")
         self.assertNotContains(page, "Pedro Reyes")
 
@@ -1618,6 +1620,90 @@ class CertificateTests(TestCase):
         self.assertTrue(response.content.startswith(b"\xff\xd8\xff"))
         png = self.client.get(reverse("certificate_png", args=[attendee.pk]))
         self.assertLess(len(response.content), len(png.content))
+
+    def test_manual_certificate_page_is_staff_only(self):
+        self.client.logout()
+        url = reverse("certificate_manual")
+        self.assertRedirects(
+            self.client.get(url), f"{reverse('admin_login')}?next={url}"
+        )
+
+        png_url = reverse("certificate_manual_png")
+        self.assertRedirects(
+            self.client.get(png_url), f"{reverse('admin_login')}?next={png_url}"
+        )
+
+    def test_manual_certificate_previews_and_normalizes_name(self):
+        page = self.client.get(
+            reverse("certificate_manual"), {"full_name": "JUAN   DELA CRUZ"}
+        )
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Juan Dela Cruz")
+        self.assertContains(page, "Download PNG")
+        self.assertContains(page, "Download PDF")
+        self.assertContains(page, reverse("certificate_manual_png"))
+        self.assertContains(page, reverse("certificate_manual_pdf"))
+
+    def test_manual_certificate_png_and_pdf_download(self):
+        url = reverse("certificate_manual_png")
+        name = "Guest Speaker"
+
+        preview = self.client.get(url, {"full_name": name})
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview["Content-Type"], "image/png")
+        self.assertIn("inline", preview["Content-Disposition"])
+        self.assertIn(
+            "certificate_guest-speaker.png", preview["Content-Disposition"]
+        )
+        self.assertTrue(preview.content.startswith(b"\x89PNG"))
+
+        download = self.client.get(url, {"full_name": name, "download": "1"})
+        self.assertIn("attachment", download["Content-Disposition"])
+
+        cached = self.client.get(
+            url, {"full_name": name}, HTTP_IF_NONE_MATCH=preview["ETag"]
+        )
+        self.assertEqual(cached.status_code, 304)
+
+        pdf = self.client.get(
+            reverse("certificate_manual_pdf"), {"full_name": name}
+        )
+        self.assertEqual(pdf.status_code, 200)
+        self.assertEqual(pdf["Content-Type"], "application/pdf")
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertIn(
+            "certificate_guest-speaker.pdf", pdf["Content-Disposition"]
+        )
+
+    def test_manual_certificate_requires_a_name(self):
+        page = self.client.get(
+            reverse("certificate_manual"), {"full_name": "   "}
+        )
+        self.assertContains(page, "Enter a name to print on the certificate.")
+
+        empty = self.client.get(reverse("certificate_manual_png"))
+        self.assertRedirects(empty, reverse("certificate_manual"))
+        blank = self.client.get(
+            reverse("certificate_manual_pdf"), {"full_name": "  "}
+        )
+        self.assertRedirects(blank, reverse("certificate_manual"))
+
+    def test_manual_certificate_draws_name_inside_name_box(self):
+        response = self.client.get(
+            reverse("certificate_manual_png"), {"full_name": "Manual Person"}
+        )
+        rendered = Image.open(io.BytesIO(response.content)).convert("RGB")
+        source = Image.open(finders.find(CERTIFICATE_IMAGE_NAME)).convert("RGB")
+        diff = ImageChops.difference(rendered, source).getbbox()
+        self.assertIsNotNone(diff)
+
+        scale_x = rendered.size[0] / 1491
+        scale_y = rendered.size[1] / 1055
+        left, top, right, bottom = CERTIFICATE_NAME_BOX
+        self.assertGreaterEqual(diff[0], left * scale_x)
+        self.assertGreaterEqual(diff[1], top * scale_y)
+        self.assertLessEqual(diff[2], right * scale_x)
+        self.assertLessEqual(diff[3], bottom * scale_y)
 
     def test_admin_dashboard_and_django_admin_link_to_certificates(self):
         dashboard = self.client.get(reverse("admin_dashboard"))
