@@ -3,6 +3,8 @@ import hashlib
 import io
 import zipfile
 
+from collections import Counter
+
 from django.contrib import messages
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
@@ -24,6 +26,7 @@ from .certificates import (
 )
 from .forms import (
     AccountCreateForm,
+    AccountEditForm,
     IDBadgeForm,
     IDUploadForm,
     RegistrationForm,
@@ -177,30 +180,95 @@ def _username_base(first_name):
     return slugify(first_name).replace("-", "_")[:140] or "attendee"
 
 
+def _normalize_name(value):
+    """Compare names regardless of spacing or capitalization."""
+    return " ".join(str(value or "").split()).casefold()
+
+
+def _account_full_name(user):
+    """Return the best available full name for an existing account."""
+    profile = getattr(user, "attendee_profile", None)
+    return (
+        (profile.full_name if profile else "")
+        or user.get_full_name()
+        or user.first_name
+    )
+
+
+def _take_account(account_queues, key):
+    """Pop the first account waiting for this key, or return ``None``."""
+    queue = account_queues.get(key)
+    if not queue:
+        return None
+    return queue.pop(0)
+
+
 def _sync_attendee_users(attendees):
     """Create or update User accounts for uploaded attendees.
 
-    Existing users are matched by email (case-insensitively). New usernames are
-    derived from the first name and only get a numeric suffix when the plain
-    name is already taken. Staff accounts are never modified.
+    A person is identified by their email **and** full name, so relatives who
+    share one Gmail address still get one account each instead of overwriting
+    each other (which used to make the account list shorter than the badge
+    list and give accounts the wrong first name). An email that appears only
+    once in the file and belongs to a single existing account is treated as the
+    same person, so corrected spellings still update that account. Rows without
+    an email are matched on full name to keep re-uploads idempotent.
 
-    Returns ``(created, updated, skipped_staff)`` counts.
+    Staff accounts are never modified. Returns ``(created, updated,
+    skipped_staff)`` counts.
     """
     User = get_user_model()
     created = updated = skipped_staff = 0
     reserved = {name.lower() for name in User.objects.values_list("username", flat=True)}
 
+    email_counts = Counter()
+    for attendee in attendees:
+        cleaned = _clean_email(attendee.get("email", "")).casefold()
+        if cleaned:
+            email_counts[cleaned] += 1
+
+    by_email = {}
+    by_email_name = {}
+    by_name = {}
+    staff_emails = set()
+    for user in User.objects.select_related("attendee_profile").order_by("pk"):
+        email = _clean_email(user.email).casefold()
+        if user.is_staff:
+            if email:
+                staff_emails.add(email)
+            continue
+        full_name = _normalize_name(_account_full_name(user))
+        if email:
+            by_email.setdefault(email, []).append(user)
+            if full_name:
+                by_email_name.setdefault((email, full_name), []).append(user)
+        if full_name:
+            by_name.setdefault(full_name, []).append(user)
+
     for attendee in attendees:
         first_name = attendee["first_name"]
-        email = _clean_email(attendee["email"])
-        base = _username_base(first_name)
+        full_name = attendee.get("full_name") or first_name
+        full_key = _normalize_name(full_name)
+        email = _clean_email(attendee.get("email", ""))
+        email_key = email.casefold()
 
-        # Without an email there is no safe way to identify a returning person,
-        # so always create a fresh (uniquely suffixed) account.
-        user = User.objects.filter(email__iexact=email).first() if email else None
+        user = None
+        if email_key:
+            user = _take_account(by_email_name, (email_key, full_key))
+            if (
+                user is None
+                and email_counts[email_key] == 1
+                and len(by_email.get(email_key, [])) == 1
+            ):
+                user = _take_account(by_email, email_key)
+            if user is None and email_key in staff_emails:
+                skipped_staff += 1
+                continue
+        elif full_key:
+            user = _take_account(by_name, full_key)
 
         profile_defaults = {
-            "full_name": attendee.get("full_name") or first_name,
+            "full_name": full_name,
             "zone_congregation": attendee.get("zone_congregation", ""),
         }
 
@@ -221,6 +289,7 @@ def _sync_attendee_users(attendees):
             updated += 1
             continue
 
+        base = _username_base(first_name)
         for attempt in range(50):
             candidate = base if attempt == 0 else f"{base}{attempt + 1}"
             if candidate.lower() in reserved:
@@ -237,6 +306,11 @@ def _sync_attendee_users(attendees):
                 # Another process won the username race; try the next suffix.
                 continue
             reserved.add(candidate.lower())
+            if email_key:
+                by_email.setdefault(email_key, []).append(user)
+                by_email_name.setdefault((email_key, full_key), []).append(user)
+            if full_key:
+                by_name.setdefault(full_key, []).append(user)
             created += 1
             break
         else:
@@ -435,7 +509,7 @@ def admin_dashboard(request):
 
 @user_passes_test(staff_required, login_url="admin_login")
 def account_manager(request):
-    """List attendee accounts and add new ones with the shared password."""
+    """List attendee accounts; add one manually or import a spreadsheet."""
     User = get_user_model()
     accounts = (
         User.objects.filter(is_staff=False)
@@ -452,41 +526,117 @@ def account_manager(request):
             | Q(attendee_profile__zone_congregation__icontains=q)
         )
 
+    form = AccountCreateForm()
+    upload_form = IDUploadForm()
+
     if request.method == "POST":
-        form = AccountCreateForm(request.POST)
-        if form.is_valid():
-            data = form.cleaned_data
-            try:
-                with transaction.atomic():
-                    user = User.objects.create_user(
-                        username=data["username"],
-                        password=ACCOUNT_PASSWORD,
-                        first_name=extract_first_name(data["full_name"]),
-                        email=data["email"],
+        if request.POST.get("action") == "import":
+            upload_form = IDUploadForm(request.POST, request.FILES)
+            if upload_form.is_valid():
+                upload = upload_form.cleaned_data["spreadsheet"]
+                try:
+                    attendees = read_attendees(upload)
+                except Exception as exc:
+                    upload_form.add_error(
+                        "spreadsheet", f"Could not read the spreadsheet: {exc}"
                     )
-                    AttendeeProfile.objects.create(
-                        user=user,
-                        full_name=data["full_name"],
-                        zone_congregation=data["zone_congregation"],
-                        is_walk_in=True,
+                else:
+                    if not attendees:
+                        upload_form.add_error(
+                            "spreadsheet", "No names were found in the spreadsheet."
+                        )
+                    else:
+                        with transaction.atomic():
+                            created, updated, skipped = _sync_attendee_users(
+                                attendees
+                            )
+                        messages.success(
+                            request,
+                            f"Imported {len(attendees)} attendee(s): "
+                            f"{created} new account(s), {updated} updated, "
+                            f"{skipped} skipped because the email belongs to a "
+                            "staff account.",
+                        )
+                        return redirect("account_manager")
+        else:
+            form = AccountCreateForm(request.POST)
+            if form.is_valid():
+                data = form.cleaned_data
+                try:
+                    with transaction.atomic():
+                        user = User.objects.create_user(
+                            username=data["username"],
+                            password=ACCOUNT_PASSWORD,
+                            first_name=extract_first_name(data["full_name"]),
+                            email=data["email"],
+                        )
+                        AttendeeProfile.objects.create(
+                            user=user,
+                            full_name=data["full_name"],
+                            zone_congregation=data["zone_congregation"],
+                            is_walk_in=True,
+                        )
+                except IntegrityError:
+                    form.add_error("username", "That username is already taken.")
+                else:
+                    messages.success(
+                        request,
+                        f"Created account {user.username}. Password: {ACCOUNT_PASSWORD}.",
                     )
-            except IntegrityError:
-                form.add_error("username", "That username is already taken.")
-            else:
-                messages.success(
-                    request,
-                    f"Created account {user.username}. Password: {ACCOUNT_PASSWORD}.",
-                )
-                return redirect("account_manager")
-    else:
-        form = AccountCreateForm()
+                    return redirect("account_manager")
 
     return render(request, "registrations/account_manager.html", {
         "accounts": accounts,
         "count": accounts.count(),
         "q": q,
         "form": form,
+        "upload_form": upload_form,
         "account_password": ACCOUNT_PASSWORD,
+    })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["GET", "POST"])
+def account_edit(request, pk):
+    """Edit one attendee account's username and profile details."""
+    user = get_object_or_404(
+        get_user_model().objects.select_related("attendee_profile"),
+        pk=pk,
+        is_staff=False,
+    )
+    profile = getattr(user, "attendee_profile", None)
+    if request.method == "POST":
+        form = AccountEditForm(request.POST, user=user)
+        if form.is_valid():
+            data = form.cleaned_data
+            with transaction.atomic():
+                user.username = data["username"]
+                user.first_name = data["first_name"]
+                user.email = data["email"]
+                user.save(update_fields=["username", "first_name", "email"])
+                AttendeeProfile.objects.update_or_create(
+                    user=user,
+                    defaults={
+                        "full_name": data["full_name"],
+                        "zone_congregation": data["zone_congregation"],
+                    },
+                )
+            messages.success(request, f"Updated account {user.username}.")
+            return redirect("account_manager")
+    else:
+        form = AccountEditForm(
+            user=user,
+            initial={
+                "username": user.username,
+                "first_name": user.first_name,
+                "full_name": (profile.full_name if profile else "") or user.get_full_name(),
+                "zone_congregation": profile.zone_congregation if profile else "",
+                "email": user.email,
+            },
+        )
+    return render(request, "registrations/account_edit.html", {
+        "form": form,
+        "edited_user": user,
     })
 
 
@@ -641,7 +791,16 @@ def user_login(request):
     if request.method == "POST":
         username = request.POST.get("username", "").strip()
         password = request.POST.get("password", "")
-        user = authenticate(request, username=username, password=password)
+        # Usernames are the attendee's first name and are matched
+        # case-insensitively; the password remains the shared YA2026 password.
+        User = get_user_model()
+        match = User.objects.filter(username__iexact=username).order_by("pk")
+        user_obj = match.filter(username=username).first() or match.first()
+        user = (
+            authenticate(request, username=user_obj.username, password=password)
+            if user_obj
+            else None
+        )
         if user is not None:
             login(request, user)
             next_url = request.POST.get("next") or request.GET.get("next")

@@ -1,0 +1,57 @@
+﻿{% extends "base.html" %}
+{% block title %}Edit Account | Admin{% endblock %}
+{% block site_header %}{% endblock %}
+{% block content %}
+<section class="max-w-3xl mx-auto px-5 py-10">
+  <a href="{% url 'account_manager' %}" class="text-sm text-sage hover:text-terra">← Back to account management</a>
+
+  <p class="text-xs uppercase tracking-[.25em] text-sage font-semibold mt-6">Conference management</p>
+  <h1 class="font-display text-4xl font-bold mt-2">Edit account</h1>
+  <p class="text-sm text-slate-600 mt-1">
+    Update the attendee's login and profile details. Password stays the same unless you reset it from Account Management.
+  </p>
+
+  <div class="mt-8 bg-paper border border-navy/10 rounded-3xl p-6">
+    <form method="post" class="grid md:grid-cols-2 gap-4">
+      {% csrf_token %}
+      {% if form.non_field_errors %}<div class="error-box md:col-span-2">{{ form.non_field_errors }}</div>{% endif %}
+
+      <div>
+        <label for="{{ form.username.id_for_label }}" class="field-label">{{ form.username.label }}</label>
+        {{ form.username }}
+        <p class="helptext">{{ form.username.help_text }}</p>
+        {{ form.username.errors }}
+      </div>
+      <div>
+        <label for="{{ form.first_name.id_for_label }}" class="field-label">{{ form.first_name.label }}</label>
+        {{ form.first_name }}
+        {{ form.first_name.errors }}
+      </div>
+      <div class="md:col-span-2">
+        <label for="{{ form.full_name.id_for_label }}" class="field-label">{{ form.full_name.label }}</label>
+        {{ form.full_name }}
+        {{ form.full_name.errors }}
+      </div>
+      <div>
+        <label for="{{ form.zone_congregation.id_for_label }}" class="field-label">{{ form.zone_congregation.label }}</label>
+        {{ form.zone_congregation }}
+        {{ form.zone_congregation.errors }}
+      </div>
+      <div>
+        <label for="{{ form.email.id_for_label }}" class="field-label">{{ form.email.label }}</label>
+        {{ form.email }}
+        {{ form.email.errors }}
+      </div>
+
+      <div class="md:col-span-2 flex flex-wrap gap-3 pt-2">
+        <button type="submit" class="rounded-full bg-forest text-cream px-6 py-3 text-sm font-semibold hover:bg-navy transition">
+          Save changes
+        </button>
+        <a href="{% url 'account_manager' %}" class="rounded-full border border-navy/20 px-6 py-3 text-sm font-semibold text-navy hover:bg-navy/5 transition">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}

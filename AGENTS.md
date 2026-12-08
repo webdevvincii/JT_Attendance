@@ -12,7 +12,7 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 .\.venv\Scripts\python.exe manage.py test registrations
 ```
 
-- Full suite is 78 tests and takes ~2–3 minutes; that is normal.
+- Full suite is 93 tests and takes ~2–3 minutes; that is normal.
 - Run one test class/method: `.\.venv\Scripts\python.exe manage.py test registrations.tests.EventIDTests.test_upload_extracts_first_names_and_serves_badges`.
 - No linter or CI is configured. Python code follows Black formatting (VS Code formats on save).
 - Create a staff login with `createsuperuser`; staff pages require `is_staff=True`.
@@ -20,16 +20,17 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 ## Layout
 
 - All routes: `conference_project/urls.py`. All views: `registrations/views.py` (function-based).
-- Models, forms, admin, and badge rendering: `registrations/models.py`, `forms.py`, `admin.py`, `id_cards.py`.
+- Models, forms, admin, badge/certificate rendering: `registrations/models.py`, `forms.py`, `admin.py`, `id_cards.py`, `certificates.py`.
 - Templates: project-level `templates/registrations/`. Static assets: `static/`.
 - Server-rendered Django templates plus vanilla JS. Tailwind utilities are compiled into `static/css/tailwind.css` (`tailwind.config.js` + `tailwind.input.css`); `templates/base.html` must not load the Tailwind CDN. `static/css/site.css` holds custom rules and print styles.
 
 ## Domain quirks
 
 - Two different day encodings: `ConferenceRegistration.day` uses strings `"day1"`/`"day2"`; attendance models (`ConferenceDaySetting`, `AttendanceVoucher`, `AttendanceLog`) use integers `1`/`2`. Conversion helpers live in `models.py`.
-- Two auth flows: staff pages use `staff_required` via `@user_passes_test`, attendee login accepts any Django user. `LOGIN_URL` points to the staff login.
+- Two auth flows: staff pages use `staff_required` via `@user_passes_test`; attendee login (`user_login`) accepts any Django user and matches username case-insensitively (password stays `YA2026`). `LOGIN_URL` points to the staff login.
 - The shared attendee password `YA2026` is hardcoded as `ACCOUNT_PASSWORD` in `views.py`, not an environment variable. Spreadsheet import, walk-in registration, account creation, and password reset all use it.
-- Spreadsheet upload at `/staff/ids/` deletes all `EventID` rows then recreates them. It creates/updates `User`s by case-insensitive email (or unique first-name username), applies `YA2026`, skips staff accounts, and never deletes users.
+- Spreadsheet imports share `read_attendees()` + `_sync_attendee_users()`. `/staff/ids/` deletes all `EventID` rows then recreates them and syncs accounts; `/staff/accounts/` (`action=import`) syncs accounts only. Account matching is by (email, full name) so relatives sharing one Gmail get separate accounts; a single-email row matching one existing account is reused (spelling fixes update it); rows with no email match by full name. Staff accounts are skipped and never deleted.
+- Name parsing (`id_cards.extract_first_name` / `read_attendees`) handles `Last, First`, `First Last, Jr.`, titles like `Ps.`, ALL-CAPS/lowercase normalization, and split First/Last name columns. Badge/account first names come from this logic.
 - `AttendanceLog.mark()` is intentionally atomic: `transaction.atomic()` + `select_for_update()` + conditional `update(is_used=False, used_by__isnull=True)` compare-and-swap. Preserve this when changing attendance logic.
 - `ConferenceDaySetting` rows are seeded by migration `0004_attendance_flow`; `_get_day_settings()` also creates missing rows. Tests assume both day rows exist.
 - Badge output is tied to `static/images/id.jpg` dimensions and the `NAME_BOX` constants in `id_cards.py`; fonts are bundled in `static/fonts/`. Tests assert that only the name band changes, so changing the template image requires updating those constants/tests.

@@ -15,6 +15,7 @@ urlpatterns = [
     path("staff/logout/", views.admin_logout, name="admin_logout"),
     path("staff/dashboard/", views.admin_dashboard, name="admin_dashboard"),
     path("staff/accounts/", views.account_manager, name="account_manager"),
+    path("staff/accounts/<int:pk>/edit/", views.account_edit, name="account_edit"),
     path("staff/accounts/<int:pk>/password/", views.account_reset_password, name="account_reset_password"),
     path("staff/accounts/<int:pk>/delete/", views.account_delete, name="account_delete"),
     path("staff/attendees/<str:day>/", views.attendee_list, name="attendee_list"),

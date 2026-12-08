@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 NAME_HEADER_HINTS = (
     "full name",
+    "complete name",
     "fullname",
     "name of applicant",
     "applicant name",
@@ -20,6 +21,12 @@ NAME_HEADER_HINTS = (
     "attendee",
     "participant",
 )
+
+# Some sheets split the name into two columns instead of one "Full Name"
+# column. Those must be combined, otherwise the "Last Name" column would be
+# mistaken for the person's name and the first name would come out wrong.
+FIRST_NAME_HEADER_HINTS = ("first name", "firstname", "given name")
+LAST_NAME_HEADER_HINTS = ("last name", "lastname", "surname", "family name")
 
 EMAIL_HEADER_HINTS = (
     "gmail/email",
@@ -110,23 +117,55 @@ TITLE_PREFIXES = {
 }
 
 
+SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v", "vi"}
+
+
+def _smart_title(value):
+    """Title-case ALL-CAPS or all-lowercase names, but leave mixed case alone.
+
+    Sheets are often typed in caps ("DELA CRUZ, JUAN"), while the badge and the
+    account page show "Juan". Normalizing here keeps both places identical.
+    """
+    words = []
+    for word in str(value or "").split():
+        if word.isupper() or word.islower():
+            words.append(word.title())
+        else:
+            words.append(word)
+    return " ".join(words)
+
+
 def extract_first_name(value):
     """Pull the first name, keeping a title such as "Ps." with the name."""
-    text = str(value or "").strip()
+    text = " ".join(str(value or "").replace("\u00a0", " ").split())
     if not text:
         return ""
-    # Support "Last, First" as well as "First Last".
+
+    # Support "Last, First" and "First Last, Jr." as well as "First Last".
     if "," in text:
-        text = text.split(",", 1)[1].strip()
+        before, _, after = text.partition(",")
+        after_parts = [
+            part.strip()
+            for part in after.split(",")
+            if part.strip() and part.strip().rstrip(".").lower() not in SUFFIXES
+        ]
+        if after_parts:
+            text = " ".join(after_parts)
+        elif before.strip():
+            text = before.strip()
+
     parts = text.split()
+    # A stray suffix on its own ("Jr.") is not a first name.
+    while parts and parts[0].rstrip(".").lower() in SUFFIXES:
+        parts.pop(0)
     if not parts:
         return ""
 
     first = parts[0]
     title = first.rstrip(".").lower()
     if len(parts) > 1 and (first.endswith(".") or title in TITLE_PREFIXES):
-        return f"{first} {parts[1]}"
-    return first
+        first = f"{first} {parts[1]}"
+    return _smart_title(first)
 
 
 def format_badge_name(value):
@@ -163,10 +202,26 @@ def read_attendees(upload):
 
     header = rows[0]
     name_column = _find_name_column(header)
+    first_column = _find_column(header, FIRST_NAME_HEADER_HINTS)
+    last_column = _find_column(header, LAST_NAME_HEADER_HINTS)
     email_column = _find_email_column(header)
     zone_column = _find_zone_column(header)
+
+    name_header = str(_cell(header, name_column) or "").strip().lower()
+    # Combine separate "First Name" / "Last Name" columns unless the file also
+    # has a real full-name column.
+    split_names = (
+        first_column is not None
+        and last_column is not None
+        and first_column != last_column
+        and "full" not in name_header
+        and "complete" not in name_header
+    )
+
     has_header = (
         name_column is not None
+        or first_column is not None
+        or last_column is not None
         or email_column is not None
         or zone_column is not None
     )
@@ -176,7 +231,12 @@ def read_attendees(upload):
 
     attendees = []
     for row in data_rows:
-        full_name = str(_cell(row, name_column) or "").strip()
+        if split_names:
+            first_part = str(_cell(row, first_column) or "").strip()
+            last_part = str(_cell(row, last_column) or "").strip()
+            full_name = " ".join(part for part in (first_part, last_part) if part)
+        else:
+            full_name = str(_cell(row, name_column) or "").strip()
         first_name = extract_first_name(full_name)
         if not first_name:
             continue

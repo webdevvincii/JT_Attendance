@@ -432,6 +432,34 @@ class EventIDTests(TestCase):
         self.assertEqual(badge.first_name, "Ps. Myrna")
         self.assertEqual(badge.full_name, "Ps. Myrna")
 
+    def test_suffix_is_never_used_as_a_first_name(self):
+        self.assertEqual(extract_first_name("Dela Cruz, Juan, Jr."), "Juan")
+        self.assertEqual(extract_first_name("Juan Dela Cruz, Jr."), "Juan")
+        self.assertEqual(extract_first_name("Dela Cruz, Jr., Juan"), "Juan")
+        self.assertEqual(extract_first_name("Jr."), "")
+
+    def test_all_caps_names_are_normalized(self):
+        self.assertEqual(extract_first_name("DELA CRUZ, JUAN"), "Juan")
+        self.assertEqual(extract_first_name("PS. MYRNA SANTOS"), "Ps. Myrna")
+        self.assertEqual(extract_first_name("juan dela cruz"), "Juan")
+
+    def test_split_first_and_last_name_columns(self):
+        upload = self.make_xlsx([
+            ["Last Name", "First Name", "Gmail"],
+            ["Dela Cruz", "Juan", "juan@gmail.com"],
+            ["Santos", "Maria", "maria@gmail.com"],
+        ])
+        self.client.post(reverse("id_generator"), {"spreadsheet": upload})
+
+        self.assertEqual(
+            list(EventID.objects.values_list("first_name", flat=True)),
+            ["Juan", "Maria"],
+        )
+        self.assertEqual(
+            list(EventID.objects.values_list("full_name", flat=True)),
+            ["Juan Dela Cruz", "Maria Santos"],
+        )
+
     def test_edit_from_stale_page_shows_friendly_error(self):
         response = self.client.post(
             reverse("id_edit", args=[99999]), {"name": "Pedro Cruz"}, follow=True
@@ -718,6 +746,20 @@ class UserDashboardTests(TestCase):
             reverse("user_login"), {"username": "juan", "password": "YA2026"}
         )
         self.assertRedirects(response, reverse("user_dashboard"))
+
+    def test_login_username_is_case_insensitive(self):
+        for username in ("JUAN", "Juan", "jUaN"):
+            self.client.logout()
+            response = self.client.post(
+                reverse("user_login"), {"username": username, "password": "YA2026"}
+            )
+            self.assertRedirects(response, reverse("user_dashboard"))
+
+        self.client.logout()
+        bad = self.client.post(
+            reverse("user_login"), {"username": "juan", "password": "wrong"}
+        )
+        self.assertContains(bad, "Invalid username or password.")
 
     def test_dashboard_has_no_registration_form(self):
         self.client.force_login(self.user)
@@ -1102,6 +1144,214 @@ class AccountManagerTests(TestCase):
         self.assertContains(response, "Cannot delete vince")
         self.assertTrue(get_user_model().objects.filter(pk=user.pk).exists())
 
+    def test_edit_account_updates_user_and_profile(self):
+        user = self.add_attendee("juan", "Juan Dela Cruz", "Zone 1")
+        url = reverse("account_edit", args=[user.pk])
+
+        page = self.client.get(url)
+        self.assertContains(page, "Edit account")
+        self.assertContains(page, "juan")
+
+        response = self.client.post(url, {
+            "username": "juanito",
+            "first_name": "Juanito",
+            "full_name": "Juanito Dela Cruz",
+            "zone_congregation": "Zone 9",
+            "email": "juanito@example.com",
+        })
+        self.assertRedirects(response, reverse("account_manager"))
+
+        user.refresh_from_db()
+        profile = AttendeeProfile.objects.get(user=user)
+        self.assertEqual(user.username, "juanito")
+        self.assertEqual(user.first_name, "Juanito")
+        self.assertEqual(user.email, "juanito@example.com")
+        self.assertEqual(profile.full_name, "Juanito Dela Cruz")
+        self.assertEqual(profile.zone_congregation, "Zone 9")
+
+    def test_edit_account_rejects_duplicate_username_but_allows_own(self):
+        juan = self.add_attendee("juan", "Juan Dela Cruz")
+        self.add_attendee("maria", "Maria Santos")
+        url = reverse("account_edit", args=[juan.pk])
+
+        dup = self.client.post(url, {
+            "username": "MARIA",
+            "first_name": "Juan",
+            "full_name": "Juan Dela Cruz",
+            "zone_congregation": "Zone 1",
+            "email": "",
+        })
+        self.assertEqual(dup.status_code, 200)
+        self.assertContains(dup, "That username is already taken.")
+
+        own = self.client.post(url, {
+            "username": "JUAN",
+            "first_name": "Juan",
+            "full_name": "Juan Dela Cruz",
+            "zone_congregation": "Zone 1",
+            "email": "",
+        })
+        self.assertRedirects(own, reverse("account_manager"))
+        juan.refresh_from_db()
+        self.assertEqual(juan.username, "JUAN")
+
+    def test_edit_account_creates_profile_if_missing(self):
+        user = get_user_model().objects.create_user(
+            username="noprofile", password="YA2026", first_name="No"
+        )
+        response = self.client.post(reverse("account_edit", args=[user.pk]), {
+            "username": "noprofile",
+            "first_name": "Noel",
+            "full_name": "Noel Santos",
+            "zone_congregation": "Zone 2",
+            "email": "",
+        })
+        self.assertRedirects(response, reverse("account_manager"))
+        profile = AttendeeProfile.objects.get(user=user)
+        self.assertEqual(profile.full_name, "Noel Santos")
+        self.assertEqual(profile.zone_congregation, "Zone 2")
+
+    def test_account_edit_is_staff_only(self):
+        member = self.add_attendee("member2", "Member Two")
+        self.client.logout()
+        response = self.client.get(reverse("account_edit", args=[member.pk]))
+        self.assertRedirects(
+            response, f"{reverse('admin_login')}?next={reverse('account_edit', args=[member.pk])}"
+        )
+
+    @staticmethod
+    def make_spreadsheet(rows):
+        workbook = Workbook()
+        sheet = workbook.active
+        for row in rows:
+            sheet.append(row)
+        buffer = io.BytesIO()
+        workbook.save(buffer)
+        buffer.seek(0)
+        return SimpleUploadedFile(
+            "attendees.xlsx",
+            buffer.getvalue(),
+            content_type=(
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            ),
+        )
+
+    def import_spreadsheet(self, rows):
+        return self.client.post(
+            reverse("account_manager"),
+            {
+                "action": "import",
+                "spreadsheet": self.make_spreadsheet(rows),
+            },
+        )
+
+    def test_account_manager_shows_import_form(self):
+        page = self.client.get(reverse("account_manager"))
+        self.assertContains(page, "Import attendee spreadsheet")
+        self.assertContains(page, 'name="action" value="import"')
+        self.assertContains(page, "enctype=\"multipart/form-data\"")
+
+    def test_import_creates_one_account_per_attendee(self):
+        response = self.client.post(
+            reverse("account_manager"),
+            {
+                "action": "import",
+                "spreadsheet": self.make_spreadsheet([
+                    ["Full Name", "Gmail", "Zone / Congregation"],
+                    ["Juan Dela Cruz", "juan@gmail.com", "Zone 1"],
+                    ["Maria Santos", "maria@gmail.com", "Zone 2"],
+                    ["Pedro Reyes", "pedro@gmail.com", "Zone 3"],
+                ]),
+            },
+            follow=True,
+        )
+        self.assertEqual(response.redirect_chain[-1][0], reverse("account_manager"))
+        self.assertContains(response, "Imported 3 attendee(s)")
+
+        accounts = get_user_model().objects.filter(is_staff=False).order_by("username")
+        self.assertEqual(accounts.count(), 3)
+        self.assertEqual(
+            list(accounts.values_list("first_name", flat=True)),
+            ["Juan", "Maria", "Pedro"],
+        )
+        page = self.client.get(reverse("account_manager"))
+        self.assertEqual(page.context["count"], 3)
+
+    def test_shared_email_gets_one_account_per_person(self):
+        # Regression: matching only by email merged relatives into one account,
+        # so three IDs produced one account with the last person's name.
+        self.import_spreadsheet([
+            ["Full Name", "Gmail"],
+            ["Juan Dela Cruz", "family@gmail.com"],
+            ["Maria Dela Cruz", "family@gmail.com"],
+            ["Pedro Dela Cruz", "family@gmail.com"],
+        ])
+
+        accounts = get_user_model().objects.filter(is_staff=False)
+        self.assertEqual(accounts.count(), 3)
+        self.assertEqual(
+            set(accounts.values_list("first_name", flat=True)),
+            {"Juan", "Maria", "Pedro"},
+        )
+        self.assertEqual(
+            set(accounts.values_list("attendee_profile__full_name", flat=True)),
+            {"Juan Dela Cruz", "Maria Dela Cruz", "Pedro Dela Cruz"},
+        )
+
+    def test_imported_account_count_matches_generated_ids(self):
+        rows = [
+            ["Full Name", "Gmail"],
+            ["Juan Dela Cruz", "family@gmail.com"],
+            ["Maria Dela Cruz", "family@gmail.com"],
+            ["Pedro Dela Cruz", "family@gmail.com"],
+        ]
+        self.client.post(
+            reverse("id_generator"),
+            {"spreadsheet": self.make_spreadsheet(rows)},
+        )
+        self.assertEqual(EventID.objects.count(), 3)
+        self.assertEqual(
+            get_user_model().objects.filter(is_staff=False).count(), 3
+        )
+
+    def test_reimport_does_not_duplicate_accounts(self):
+        rows = [
+            ["Full Name", "Gmail"],
+            ["Juan Dela Cruz", "juan@gmail.com"],
+            ["Maria Santos", "maria@gmail.com"],
+        ]
+        self.import_spreadsheet(rows)
+        self.import_spreadsheet(rows)
+
+        self.assertEqual(
+            get_user_model().objects.filter(is_staff=False).count(), 2
+        )
+
+    def test_import_supports_separate_first_and_last_name_columns(self):
+        self.import_spreadsheet([
+            ["Last Name", "First Name", "Gmail"],
+            ["Dela Cruz", "Juan", "juan@gmail.com"],
+            ["Santos", "Maria", "maria@gmail.com"],
+        ])
+
+        accounts = get_user_model().objects.filter(is_staff=False).order_by("username")
+        self.assertEqual(
+            list(accounts.values_list("first_name", flat=True)), ["Juan", "Maria"]
+        )
+        self.assertEqual(
+            list(accounts.values_list("attendee_profile__full_name", flat=True)),
+            ["Juan Dela Cruz", "Maria Santos"],
+        )
+
+    def test_import_normalizes_all_caps_names(self):
+        self.import_spreadsheet([
+            ["Full Name", "Gmail"],
+            ["DELA CRUZ, JUAN", "juan@gmail.com"],
+        ])
+
+        account = get_user_model().objects.get(username="juan")
+        self.assertEqual(account.first_name, "Juan")
+
 
 class CertificateTests(TestCase):
     def setUp(self):
@@ -1212,11 +1462,13 @@ class CertificateTests(TestCase):
 
         diff = ImageChops.difference(rendered, source).getbbox()
         self.assertIsNotNone(diff)
+        scale_x = rendered.size[0] / 1491
+        scale_y = rendered.size[1] / 1055
         left, top, right, bottom = CERTIFICATE_NAME_BOX
-        self.assertGreaterEqual(diff[0], left)
-        self.assertGreaterEqual(diff[1], top)
-        self.assertLessEqual(diff[2], right)
-        self.assertLessEqual(diff[3], bottom)
+        self.assertGreaterEqual(diff[0], left * scale_x)
+        self.assertGreaterEqual(diff[1], top * scale_y)
+        self.assertLessEqual(diff[2], right * scale_x)
+        self.assertLessEqual(diff[3], bottom * scale_y)
 
     def test_long_full_name_fits_inside_name_box(self):
         attendee = self.make_attendee(
@@ -1230,11 +1482,13 @@ class CertificateTests(TestCase):
         source = Image.open(finders.find(CERTIFICATE_IMAGE_NAME)).convert("RGB")
         diff = ImageChops.difference(rendered, source).getbbox()
         self.assertIsNotNone(diff)
+        scale_x = rendered.size[0] / 1491
+        scale_y = rendered.size[1] / 1055
         left, top, right, bottom = CERTIFICATE_NAME_BOX
-        self.assertGreaterEqual(diff[0], left)
-        self.assertGreaterEqual(diff[1], top)
-        self.assertLessEqual(diff[2], right)
-        self.assertLessEqual(diff[3], bottom)
+        self.assertGreaterEqual(diff[0], left * scale_x)
+        self.assertGreaterEqual(diff[1], top * scale_y)
+        self.assertLessEqual(diff[2], right * scale_x)
+        self.assertLessEqual(diff[3], bottom * scale_y)
 
     def test_pdf_endpoint_returns_a4_landscape_pdf(self):
         attendee = self.make_attendee("pdfuser", "Ana Santos", "Zone 4")

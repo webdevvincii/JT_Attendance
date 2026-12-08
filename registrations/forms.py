@@ -148,6 +148,49 @@ class AccountCreateForm(forms.Form):
         return self.cleaned_data["zone_congregation"].strip()
 
 
+class AccountEditForm(forms.Form):
+    """Edit an attendee account's login and profile details."""
+
+    username = forms.CharField(
+        label="Username",
+        max_length=150,
+        validators=[UnicodeUsernameValidator()],
+        help_text="The attendee types this at login (not case-sensitive).",
+    )
+    first_name = forms.CharField(label="First name", max_length=150)
+    full_name = forms.CharField(
+        label="Full name",
+        max_length=180,
+        widget=forms.TextInput(attrs={"autocomplete": "name"}),
+    )
+    zone_congregation = forms.CharField(label="Zone / Congregation", max_length=180)
+    email = forms.EmailField(label="Email (optional)", required=False)
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        for field in self.fields.values():
+            field.widget.attrs.update({"class": "form-control"})
+
+    def clean_username(self):
+        username = self.cleaned_data["username"].strip()
+        qs = get_user_model().objects.filter(username__iexact=username)
+        if self.user is not None:
+            qs = qs.exclude(pk=self.user.pk)
+        if qs.exists():
+            raise forms.ValidationError("That username is already taken.")
+        return username
+
+    def clean_first_name(self):
+        return self.cleaned_data["first_name"].strip()
+
+    def clean_full_name(self):
+        return self.cleaned_data["full_name"].strip()
+
+    def clean_zone_congregation(self):
+        return self.cleaned_data["zone_congregation"].strip()
+
+
 class WalkInRegistrationForm(forms.Form):
     """Collect only the details needed to create a walk-in attendee account."""
 

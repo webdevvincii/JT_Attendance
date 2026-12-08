@@ -7,11 +7,12 @@ from django.contrib.staticfiles import finders
 from PIL import Image, ImageDraw, ImageFont
 
 # Certificate template copied from the uploaded artwork as
-# `static/images/certificate.jpg` (1491 x 1055, A4 landscape ratio).
+# `static/images/certificate.jpg` (2000 x 1414, same layout as the original
+# 1491 x 1055 certificate with signature added).
 CERTIFICATE_IMAGE_NAME = "images/certificate.jpg"
 
-# Blank name band above the long rule at y=512. The name is centred between
-# x=217 and x=1276 and bottom-aligned with a small gap above the rule.
+# Blank name band above the long rule. Coordinates are in the original
+# 1491x1055 layout space; render_certificate() scales them to the actual image.
 NAME_BOX = (217, 420, 1276, 506)
 NAME_COLOR = "#0F1A3E"
 NAME_FONT_MAX = 72
