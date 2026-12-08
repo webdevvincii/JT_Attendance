@@ -30,7 +30,7 @@ GCash receipts, and export CSV reports.
 - SQLite for local development; PostgreSQL via `DATABASE_URL` for production
 - Event ID generator: upload an applicant Excel/CSV file with full names and Gmail/email addresses, create or update attendee accounts with password `YA2026`, then print badges or download PNGs
 - Per-day attendance controls: independently open/close Day 1 and Day 2 attendance
-- Single-use 6-digit attendance vouchers with printable A4/Letter cut-sheet
+- Single-use 6-digit attendance vouchers with printable A4/Letter cut-sheets and PDF downloads
 - Staff-only completion certificates for attendees who finish both Day 1 and Day 2, with PNG/PDF downloads and A4 landscape printing
 - Environment-based secrets and security settings
 
@@ -155,6 +155,8 @@ postgresql://USER:PASSWORD@HOST:PORT/DATABASE_NAME?sslmode=require
 | `/staff/days/2/vouchers/generate/` | Generate 100 Day 2 codes (POST) |
 | `/staff/days/1/vouchers/print/` | Printable Day 1 voucher sheet (`?paper=letter`) |
 | `/staff/days/2/vouchers/print/` | Printable Day 2 voucher sheet (`?paper=letter`) |
+| `/staff/days/1/vouchers/pdf/` | Download Day 1 voucher cut-sheet as PDF (`?paper=letter`) |
+| `/staff/days/2/vouchers/pdf/` | Download Day 2 voucher cut-sheet as PDF (`?paper=letter`) |
 | `/attendance/login/` | Attendee sign-in for voucher redemption |
 | `/attendance/1/` | Day 1 attendance check-in |
 | `/attendance/2/` | Day 2 attendance check-in |
@@ -209,6 +211,8 @@ From the dashboard, open **Manage Day 1 & Day 2** (`/staff/days/`) to:
 - Open the **printable sheet** to get 100 small cuttable slips on one A4 or US
   Letter page (20 rows × 5 columns). Add `?paper=letter` to switch paper size.
   Codes beyond 100 continue on additional pages.
+- Use **Download PDF** to save the same cut-sheet as a PDF (A4 by default,
+  `?paper=letter` for Letter) without going through the browser print dialog.
 - See how many vouchers were generated and redeemed; used codes show the
   redeemed user and timestamp.
 - The staff dashboard also shows **Day 1 Attendance** and **Day 2 Attendance**

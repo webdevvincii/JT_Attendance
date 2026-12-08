@@ -661,6 +661,41 @@ class AttendanceManagementTests(TestCase):
         letter = self.client.get(reverse("voucher_sheet", args=[2]), {"paper": "letter"})
         self.assertContains(letter, "size: letter portrait")
 
+    def test_voucher_pdf_downloads_a4_sheet(self):
+        self.client.post(reverse("voucher_generate", args=[1]))
+        page = self.client.get(reverse("admin_vouchers", args=[1]))
+        self.assertContains(page, reverse("voucher_pdf", args=[1]))
+        self.assertContains(page, "Download PDF")
+
+        response = self.client.get(reverse("voucher_pdf", args=[1]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertIn("attachment", response["Content-Disposition"])
+        self.assertIn("vouchers_day1_a4.pdf", response["Content-Disposition"])
+        self.assertTrue(response.content.startswith(b"%PDF"))
+        self.assertGreater(len(response.content), 1000)
+
+    def test_voucher_pdf_supports_letter_and_revalidates(self):
+        self.client.post(reverse("voucher_generate", args=[2]))
+        url = reverse("voucher_pdf", args=[2])
+        letter = self.client.get(url, {"paper": "letter"})
+        self.assertIn("vouchers_day2_letter.pdf", letter["Content-Disposition"])
+
+        cached = self.client.get(
+            url, {"paper": "letter"}, HTTP_IF_NONE_MATCH=letter["ETag"]
+        )
+        self.assertEqual(cached.status_code, 304)
+
+    def test_voucher_pdf_is_staff_only_and_validates_day(self):
+        url = reverse("voucher_pdf", args=[1])
+        self.client.logout()
+        response = self.client.get(url)
+        self.assertRedirects(response, f"{reverse('admin_login')}?next={url}")
+
+        self.client.force_login(self.staff)
+        invalid = self.client.get(reverse("voucher_pdf", args=[3]))
+        self.assertRedirects(invalid, reverse("admin_days"))
+
     def test_voucher_is_single_use(self):
         setting = ConferenceDaySetting.objects.get(day=1)
         setting.attendance_enabled = True

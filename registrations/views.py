@@ -48,6 +48,7 @@ from .models import (
     EventID,
     generate_voucher_code,
 )
+from .vouchers import render_voucher_sheet_pdf, voucher_sheet_cache_key
 
 DAY_LABELS = {"day1": "Day 1", "day2": "Day 2"}
 DAY_DATES = {"day1": "December 8, 2026", "day2": "December 9, 2026"}
@@ -780,6 +781,26 @@ def voucher_sheet(request, day):
         "paper": paper,
         "attendance_enabled": _get_day_settings()[day].attendance_enabled,
     })
+
+
+@user_passes_test(staff_required, login_url="admin_login")
+@require_http_methods(["GET"])
+def voucher_pdf(request, day):
+    """Download the printable voucher cut-sheet as a PDF."""
+    if day not in ATTENDANCE_DAY_LABELS:
+        return redirect("admin_days")
+    paper = request.GET.get("paper", "a4")
+    if paper not in {"a4", "letter"}:
+        paper = "a4"
+    vouchers = list(AttendanceVoucher.objects.filter(day=day).order_by("code"))
+    return _cached_bytes_response(
+        request,
+        cache_key=voucher_sheet_cache_key(vouchers, day, paper),
+        render_bytes=lambda: render_voucher_sheet_pdf(vouchers, day, paper),
+        content_type="application/pdf",
+        filename=f"vouchers_day{day}_{paper}.pdf",
+        disposition="attachment",
+    )
 
 
 @require_http_methods(["GET", "POST"])

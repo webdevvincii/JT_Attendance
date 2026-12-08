@@ -40,6 +40,7 @@ urlpatterns = [
     path("staff/days/<int:day>/vouchers/generate/", views.voucher_generate, name="voucher_generate"),
     path("staff/days/<int:day>/vouchers/clear/", views.voucher_clear, name="voucher_clear"),
     path("staff/days/<int:day>/vouchers/print/", views.voucher_sheet, name="voucher_sheet"),
+    path("staff/days/<int:day>/vouchers/pdf/", views.voucher_pdf, name="voucher_pdf"),
     path("login/", views.user_login, name="user_login"),
     path("attendance/login/", views.user_login, name="attendance_login"),
     path("dashboard/", views.user_dashboard, name="user_dashboard"),

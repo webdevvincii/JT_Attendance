@@ -18,6 +18,12 @@
       <p class="text-sm text-slate-600 mt-1">{{ total }} code(s) generated · {{ used }} redeemed</p>
     </div>
     <div class="flex flex-wrap gap-3">
+      <a href="{% url 'voucher_pdf' day %}" class="rounded-full bg-navy text-cream px-5 py-3 text-sm font-semibold">
+        Download PDF ↓
+      </a>
+      <a href="{% url 'voucher_pdf' day %}?paper=letter" class="rounded-full border border-navy/20 px-5 py-3 text-sm">
+        PDF (Letter) ↓
+      </a>
       <a href="{% url 'voucher_sheet' day %}" class="rounded-full bg-forest text-cream px-5 py-3 text-sm font-semibold">
         Printable sheet ↗
       </a>

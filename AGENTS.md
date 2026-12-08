@@ -12,7 +12,7 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 .\.venv\Scripts\python.exe manage.py test registrations
 ```
 
-- Full suite is 93 tests and takes ~2–3 minutes; that is normal.
+- Full suite is 96 tests and takes ~2-3 minutes; that is normal.
 - Run one test class/method: `.\.venv\Scripts\python.exe manage.py test registrations.tests.EventIDTests.test_upload_extracts_first_names_and_serves_badges`.
 - No linter or CI is configured. Python code follows Black formatting (VS Code formats on save).
 - Create a staff login with `createsuperuser`; staff pages require `is_staff=True`.
@@ -20,7 +20,7 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 ## Layout
 
 - All routes: `conference_project/urls.py`. All views: `registrations/views.py` (function-based).
-- Models, forms, admin, badge/certificate rendering: `registrations/models.py`, `forms.py`, `admin.py`, `id_cards.py`, `certificates.py`.
+- Models, forms, admin, badge/certificate/voucher rendering: `registrations/models.py`, `forms.py`, `admin.py`, `id_cards.py`, `certificates.py`, `vouchers.py`.
 - Templates: project-level `templates/registrations/`. Static assets: `static/`.
 - Server-rendered Django templates plus vanilla JS. Tailwind utilities are compiled into `static/css/tailwind.css` (`tailwind.config.js` + `tailwind.input.css`); `templates/base.html` must not load the Tailwind CDN. `static/css/site.css` holds custom rules and print styles.
 
@@ -39,7 +39,7 @@ One Django project (`conference_project`) with one app (`registrations`). No npm
 ## Performance rules
 
 - After adding Tailwind classes to templates, rebuild `static/css/tailwind.css` and commit it: `tailwindcss.exe -c tailwind.config.js -i tailwind.input.css -o static/css/tailwind.css --minify`. There is no runtime compiler, so a missing class silently renders unstyled.
-- Generated images (badge PNG, badge thumbnail, certificate PNG/JPEG/PDF) go through `_cached_bytes_response()` in `views.py`, which sets an `ETag` and `Cache-Control: private, no-cache`. The ETag keys come from `badge_cache_key()` / `certificate_cache_key()`; if you start depending on another input (font, layout constant), add it to those keys or browsers will keep stale bytes.
+- Generated images (badge PNG, badge thumbnail, certificate PNG/JPEG/PDF) go through `_cached_bytes_response()` in `views.py`, which sets an `ETag` and `Cache-Control: private, no-cache`. The ETag keys come from `badge_cache_key()` / `certificate_cache_key()` / `voucher_sheet_cache_key()`; if you start depending on another input (font, layout constant), add it to those keys or browsers will keep stale bytes.
 - `id_cards.py` and `certificates.py` cache the decoded template image and fonts per process, keyed by file mtime. Draw on `.copy()`; never mutate the cached image.
 - Keep `optimize=True` out of per-request PNG saves (it is ~4x slower); only the ZIP bulk download uses it.
 - `admin_dashboard` must stay aggregate-only (`_attendance_counts()`); do not reintroduce per-day row loading.

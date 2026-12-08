@@ -132,6 +132,9 @@
     <a href="{% url 'voucher_sheet' day %}{% if paper == 'letter' %}?paper=a4{% else %}?paper=letter{% endif %}" class="rounded-full border border-navy/20 px-5 py-3 text-sm">
       Use {% if paper == 'letter' %}A4{% else %}Letter{% endif %}
     </a>
+    <a href="{% url 'voucher_pdf' day %}?paper={{ paper }}" class="rounded-full bg-forest text-cream px-6 py-3 text-sm font-semibold">
+      Download PDF ↓
+    </a>
     <button type="button" onclick="window.print()" class="rounded-full bg-navy text-cream px-6 py-3 text-sm font-semibold">
       Print vouchers
     </button>
